@@ -9,15 +9,15 @@
 有仓库读取权限时，可用 Git 克隆。也可以下载 ZIP，解压后直接进入包含 `SKILL.md` 和 `scripts` 的目录，跳过下面两行。
 
 ```powershell
-git clone https://github.com/shizelengleng/StudyWiki.git
-Set-Location StudyWiki
+git clone https://github.com/shizelengleng/SzLLM-Wiki.git
+Set-Location SzLLM-Wiki
 ```
 
 建议把虚拟环境和资料都放在源码目录之外。直接使用解释器路径，无需激活脚本。
 
 ```powershell
 python --version
-$envDir = Join-Path $HOME 'StudyWiki-venv'
+$envDir = Join-Path $HOME 'SzLLM-Wiki-venv'
 python -m venv "$envDir"
 $py = Join-Path $envDir 'Scripts\python.exe'
 & $py -X utf8 scripts/exam.py doctor
@@ -30,7 +30,7 @@ $py = Join-Path $envDir 'Scripts\python.exe'
 使用一个空目录做演示。已有课程可直接指定已有 `raw` 和同级 `converted`，跳到第 3 步，无需重建或重新导入。
 
 ```powershell
-$root = Join-Path $HOME 'StudyWiki-示例'
+$root = Join-Path $HOME 'SzLLM-Wiki-示例'
 & $py -X utf8 scripts/workspace.py init --root "$root"
 $course = & $py -X utf8 scripts/workspace.py create --root "$root" --name 数据结构 | ConvertFrom-Json
 $raw = $course.raw

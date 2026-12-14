@@ -20,7 +20,7 @@ h1,h2,.chapter div a,.logo{color:#122f29}header nav a,button,.pill,.mini,section
 body:has(aside.peek){max-width:none;padding:0 3vw 60px;margin-right:49vw}body:has(aside.peek) .reading{display:block}body:has(aside.peek) .reading aside{display:none}body:has(aside.peek) header{flex-direction:column}
 @media(max-width:800px){.deskgrid,.reading{display:block}.reading aside{position:static;margin-bottom:24px}.reading aside a{display:inline-block}.deskhead{margin-top:20px}.deskhead .pill{padding:10px 14px}.deskgrid aside{margin-top:26px}.deskhead h1{font-size:34px}.chapter{gap:12px}.chapter div a{font-size:17px}.chapter .mini{padding:6px 10px}}
 @media(max-width:680px){header nav a{padding:8px 9px}header nav .ico{display:none}.deskhead{display:block;padding:22px}.progressbox{width:100%;margin-top:20px;min-width:0}.progressbox b{font-size:20px}.progressbox progress{margin:8px 0}.actions{gap:8px;flex-wrap:wrap}.deskhead .pill{font-size:14px;gap:8px}.reading{margin-top:14px}.reading aside a{font-size:13px;padding:7px}.reading aside small{padding:4px 7px}.prose p{font-size:16px}.prose article{display:block}.pager{gap:8px;font-size:14px}.pager button,.pager input[type=number]{padding:6px;width:54px}.pager form{white-space:nowrap}dialog.peek{margin:0;max-height:100dvh;height:100dvh;max-width:100%;width:100%;border-radius:0}.peek>div{padding:10px;gap:8px}.rule h2{font-size:20px}.chapter i{font-size:17px}.chapter .mini svg{display:none}}
-/* StudyWiki · 错题管家 presets: blue, purple, orange, gold */
+/* SzLLM-Wiki · 错题管家 presets: blue, purple, orange, gold */
 :root{
   --paper-blue:#003eb3; --paper-wash:#e6f4ff;
   --agent-purple:#531dab; --agent-wash:#f9f0ff;

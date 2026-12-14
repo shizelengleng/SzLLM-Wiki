@@ -1,4 +1,4 @@
-# StudyWiki 1.0 技术文档
+# SzLLM-Wiki 1.0 技术文档
 
 [返回首页](../README.md) · [部署](deployment.md) · [Agent 工作约定](../SKILL.md)
 

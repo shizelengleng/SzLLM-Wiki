@@ -2,7 +2,7 @@
   const host=document.createElement('div');
   host.style.cssText='position:fixed;right:8px;top:66px;z-index:2147483646';
   const ui=host.attachShadow({mode:'closed'});
-  ui.innerHTML=`<style>button{border:0;border-radius:12px;background:#205d56;color:white;font:13px/1.6 system-ui;padding:7px 12px;cursor:pointer}section{margin-top:6px;background:white;border:1px solid #ddd;padding:12px;box-shadow:0 6px 24px #193e4722;border-radius:14px;max-width:230px}p{margin:0 0 10px;color:#234;font:14px/1.5 system-ui;overflow-wrap:anywhere}#toggle{display:block;margin-left:auto}#once{background:#345ed6}</style><button id="toggle">StudyWiki · 收录</button><section hidden><p></p><button id="once">收录当前对话</button> <button id="sync">开启同步</button></section>`;
+  ui.innerHTML=`<style>button{border:0;border-radius:12px;background:#205d56;color:white;font:13px/1.6 system-ui;padding:7px 12px;cursor:pointer}section{margin-top:6px;background:white;border:1px solid #ddd;padding:12px;box-shadow:0 6px 24px #193e4722;border-radius:14px;max-width:230px}p{margin:0 0 10px;color:#234;font:14px/1.5 system-ui;overflow-wrap:anywhere}#toggle{display:block;margin-left:auto}#once{background:#345ed6}</style><button id="toggle">SzLLM-Wiki · 收录</button><section hidden><p></p><button id="once">收录当前对话</button> <button id="sync">开启同步</button></section>`;
   document.body.append(host);
   const $=s=>ui.querySelector(s), panel=$('section');
   let target,url;

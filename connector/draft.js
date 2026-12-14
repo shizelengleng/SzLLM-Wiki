@@ -17,7 +17,7 @@
   function attach(el,png,paste=false){
     const bytes=Uint8Array.from(atob(png.split(',')[1]),c=>c.charCodeAt(0));
     const transfer=new DataTransfer();
-    transfer.items.add(new File([bytes],'StudyWiki.png',{type:'image/png'}));
+    transfer.items.add(new File([bytes],'SzLLM-Wiki.png',{type:'image/png'}));
     const picker=[...document.querySelectorAll('input[type=file]')].filter(i=>!i.disabled && !i.files.length && !i.closest('[role=dialog]'))
       .find(i=>/image|\.png/i.test(i.accept) || !i.accept);
     if(picker && !paste){

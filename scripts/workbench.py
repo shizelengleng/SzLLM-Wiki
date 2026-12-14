@@ -50,7 +50,7 @@ def panel(root,token,managed):
     custom,errors=cards(root)
     names=NAMES|{k:v['title'] for k,v in custom.items()}
     hidden=f'<input type="hidden" name="token" value="{token}"><input type="hidden" name="active" value="{active}">'
-    out='<section id="workbench"><small>StudyWiki 1.0.0</small><h2>我的工作台</h2><p>选择一套布局，再勾选需要的组件。隐藏组件会保留学习记录。</p>'
+    out='<section id="workbench"><small>SzLLM-Wiki 1.0.0</small><h2>我的工作台</h2><p>选择一套布局，再勾选需要的组件。隐藏组件会保留学习记录。</p>'
     if warning:out+=f'<p>{e(warning)}</p>'
     if errors:out+='<small>未加载的卡片：'+e('、'.join(errors))+'</small>'
     out+=f'<form method="post" action="/layout">{hidden}<div class="layout-tabs">'

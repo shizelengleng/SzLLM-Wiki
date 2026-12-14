@@ -22,7 +22,7 @@
         <button class="deep">打开 DeepSeek 网页版 ↗</button>
         <div class="connector-help">
           <button type="button" aria-expanded="false">小窗收录 · 未检测到扩展　查看步骤</button>
-          <small hidden>用同一个 Edge 或 Chrome 打开工作台和 DeepSeek。在扩展管理页启用 StudyWiki Connector，已更新的扩展请点重新加载。首次安装请开启开发者模式，加载已解压的 exam-prep/connector 文件夹。刷新两个页面后，在这里点击带学科名的接收按钮。</small>
+          <small hidden>用同一个 Edge 或 Chrome 打开工作台和 DeepSeek。在扩展管理页启用 SzLLM-Wiki Connector，已更新的扩展请点重新加载。首次安装请开启开发者模式，加载已解压的 SzLLM-Wiki/connector 文件夹。刷新两个页面后，在这里点击带学科名的接收按钮。</small>
         </div>
         <small class="guide"></small>
         <div class="share-box">

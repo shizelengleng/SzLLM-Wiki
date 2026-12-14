@@ -3,7 +3,7 @@
   const script=document.querySelector('script[src="/capture.js"]'), deep=document.querySelector('#pins .deep');
   if (!script || !deep) return false;
   const version=document.createElement('small');
-  version.textContent='StudyWiki Connector · '+chrome.runtime.getManifest().version;
+  version.textContent='SzLLM-Wiki Connector · '+chrome.runtime.getManifest().version;
   deep.before(version);
   const {key,course:name}=script.dataset;
   const button=document.createElement('button');

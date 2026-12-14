@@ -1,6 +1,6 @@
 {
   "manifest_version":3,
-  "name":"StudyWiki Connector",
+  "name":"SzLLM-Wiki Connector",
   "version":"0.8.3",
   "description":"从 DeepSeek 小窗收录问答到选定的本地课程。",
   "permissions":["storage"],
@@ -9,5 +9,5 @@
     {"matches":["https://chat.deepseek.com/*"],"js":["prompt.js","read.js","sync.js","panel.js","draft.js"]}
   ],
   "background":{"service_worker":"worker.js"},
-  "action":{"default_popup":"popup.html","default_title":"StudyWiki 使用说明"}
+  "action":{"default_popup":"popup.html","default_title":"SzLLM-Wiki 使用说明"}
 }

@@ -1,4 +1,4 @@
-"""File-backed StudyWiki workspace. No persistent process required for management."""
+"""File-backed SzLLM-Wiki workspace. No persistent process required for management."""
 import argparse, os, json, re, shutil, sys
 from pathlib import Path
 from html import escape
