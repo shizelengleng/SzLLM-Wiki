@@ -71,7 +71,7 @@ def merge(book,d,manifest,default_topic=None):
             basis=raw['basis'];ref=raw.get('basis_source',source)
             version=raw.get('basis_sha256',sha if ref==source else None)
             check_page(manifest,ref,version,basis)
-            q={k:raw[k] for k in ('stem','answer','aliases','integer','parent','hint','explain','probe') if k in raw}
+            q={k:raw[k] for k in ('stem','answer','aliases','integer','parent','hint','explain','probe','angle') if k in raw}
             q.update(id='q-'+digest(pid,number),origin=origin,page=page,options=opts,multi=bool(opts and len(q['answer'])>1),basis=basis,source=source,sha256=sha,basis_source=ref,basis_sha256=version,topics=extra)
             row['question']=q['id']
             if prior and prior.get('question'):

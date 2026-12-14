@@ -243,24 +243,41 @@ def wiki(root,book,t,manifest,order,latest,token,get):
                 hits.append('<article><div>'+anchor(x)+'<small>'+e(body[max(0,pos-28):max(0,pos)+90])+'</small></div></article>')
         return out+f'<h2>找到 {len(hits)} 个知识点</h2>'+''.join(hits),True
     if view=='quick':
-        for x in topics:
-            text=read(root,x);summary=x.get('summary') if text==x['body'].strip() else ''
-            out+='<article><div>'+anchor(x)+'<p>'+e(summary or CITE.sub('',text.split('\n\n')[0]))+'</p></div></article>'
-        return out,True
+        last=None
+        out+='<h1>考前速查</h1>'
+        for n,x in enumerate(topics):
+            chapter=x.get('chapter') or book['title']
+            if chapter!=last:
+                if last is not None:out+='</div>'
+                out+='<h2 class="unit">'+e(chapter)+'</h2><div class="recaps">';last=chapter
+            text=read(root,x)
+            card=x.get('card',{}) if text==x['body'].strip() else {}
+            line=card.get('rule') or CITE.sub('',next((v for v in text.split('\n\n') if not v.startswith('#')),text)[:150])
+            out+=f'<div class="recap"><small>{n+1:02d}　{anchor(x)}</small><strong>{e(line)}</strong>'
+            if card:out+=f'<details><summary>{e(card["cue"])}</summary><p>{e(card["check"])}</p></details>'
+            out+=f'<a href="/study?bank=ai&amp;scope={x["id"]}">练习 ↗</a></div>'
+        return out+'</div>',True
     if view=='graph':
-        out+='<h2>知识点之间的关系</h2>'
-        edges=[(x,relation,lookup[target]) for x in topics for target,relation in x.get('links',{}).items()]
         local=get('range')=='local'
-        out+=f'<nav class="topics"><a aria-current="{str(not local).lower()}" href="/study?topic={t["id"]}&amp;view=graph">全章</a><a aria-current="{str(local).lower()}" href="/study?topic={t["id"]}&amp;view=graph&amp;range=local">仅看当前知识点</a></nav>'
-        if local:edges=[edge for edge in edges if t in (edge[0],edge[2])]
-        if not edges:out+='<p>尚未标注知识关系。</p>'
-        for x,relation,y in edges:out+='<div class="edge">'+anchor(x)+'<small>── '+e(relation)+' →</small>'+anchor(y)+'</div>'
+        out+='<h1>知识图谱</h1>'
+        out+=f'<nav class="topics"><a aria-current="{str(not local).lower()}" href="/study?topic={t["id"]}&amp;view=graph">全课程</a><a aria-current="{str(local).lower()}" href="/study?topic={t["id"]}&amp;view=graph&amp;range=local">与本节有关</a></nav>'
+        for path in book.get('paths',[]):
+            if local and t['id'] not in path['nodes']:continue
+            out+='<div class="pathway"><strong>'+e(path['title'])+'</strong><div class="flow">'
+            for i,key in enumerate(path['nodes']):
+                if i:out+='<small>'+e(path['steps'][i-1])+' →</small>'
+                out+=anchor(lookup[key])
+            out+='</div><p>'+e(path['example'])+'</p></div>'
+        out+='<h2>知识点索引</h2>'
+        for x in topics:
+            edges=[(r,lookup[k]) for k,r in x.get('links',{}).items() if not local or x==t or k==t['id']]
+            if edges:out+='<div class="maprow">'+anchor(x)+'<div>'+''.join('<div><small>'+e(r)+' → </small>'+anchor(y)+'</div>' for r,y in edges)+'</div></div>'
         return out,True
     text=read(root,t);personal=text!=t['body'].strip()
     marks={};evidence='';index={m['source']:i for i,m in enumerate(manifest)}
     for j,(key,row) in enumerate(t.get('evidence',{}).items(),1):
         label=('原稿依据' if personal else row['kind'])+f' {j}'
-        marks[key]=f'<a class="cite" href="#ref-{key}">{label}</a>'
+        marks[key]=f'<a class="cite" title="{label}" aria-label="{label}" href="#ref-{key}"><sup>{j}</sup></a>'
         evidence+=f'<div id="ref-{key}"><b>{label}</b> '+e(row.get('premise',''))
         for v in row['refs']:
             n=v['page'];unit='块' if v['source'].lower().endswith('.docx') else '页'
@@ -269,6 +286,8 @@ def wiki(root,book,t,manifest,order,latest,token,get):
     out+=f'<h1>{e(t["title"])}</h1>'
     if personal:out+='<small>个人修订版 · 原稿依据仅供对照，修订内容未经复核。</small>'
     out+='<div id="content">'+render(text,marks)+'</div>'
+    import workbench, figures
+    if 'figures' in workbench.current(root):out+=figures.panel(root,t['id'])
     if personal and evidence:evidence='<small>下列出处对应发布稿，个人修改须重新核对。</small>'+evidence
     if not evidence:
         evidence='<small>资料整理 · 未逐句标注</small>'+e(t['source'])+'　'+'　'.join(f'<a href="/read/{index[t["source"]]}?n={n}">第 {n} 页 ↗</a>' for n in t['pages'])

@@ -178,7 +178,7 @@ class Catalogue(BaseHTTPRequestHandler):
                     with lock:
                         study.request_question(self.server.manifest.parent,get('topic'),get('level'),get('id'))
                     self.send_response(303)
-                    self.send_header('Location','/study?bank=ai')
+                    self.send_header('Location','/study?bank=ai&'+urlencode(dict(scope=get('topic'))))
                     self.end_headers()
                     return
                 if self.path=='/followup':

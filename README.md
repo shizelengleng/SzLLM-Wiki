@@ -4,6 +4,20 @@ SzLLM-Wiki 是面向大学生的轻量复习工作台。宿主 Agent 将课件�
 
 [使用说明](docs/guide.md) · [部署与环境](docs/deployment.md) · [技术文档](docs/architecture.md) · [Agent 入口](SKILL.md) · [MIT 许可证](LICENSE)
 
+## 一门课的复习流程
+
+![从资料整理、原页阅读到五题练习和三题测评](docs/figures/workflow.svg)
+
+## 分步图解
+
+在 Wiki 正文下方逐步查看指针、访问次序和中间结果。支持前进、回退和重置。二叉树提供四种遍历次序，图搜索可切换 DFS 与 BFS。
+
+[六份图解示例](examples/figures) · [图解数据格式](docs/figures.md)
+
+## 技术架构
+
+![本地文件转换、宿主 Agent、课程发布与学习记录](docs/figures/architecture.svg)
+
 ## 第一次使用
 
 准备 Python 3.11 或更高版本，把一门课的资料放进独立的 `raw` 文件夹。用能读写本地文件、执行命令的 Agent 打开项目根目录，将下面这段话发给它。请换成自己的路径。

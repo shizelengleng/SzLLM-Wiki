@@ -43,6 +43,23 @@ def practice(root,params,token):
     order=[k for k in (due if review else bank) if (not category or source(bank[k][1])==category) and (not scope or bank[k][0]['id']==scope or scope in bank[k][1].get('topics',[]))]
     suffix=('&amp;mode=review' if review else '&amp;mode=free' if free else '')+('&amp;bank='+category if category else '')+('&amp;scope='+scope if scope else '')
     body=f'''<div class="practice"><div class="learn"><a href="/study">{icon('list')}知识目录</a><a href="/study?mode=review">{icon('retry')}再练一次 · {len(due)}</a><a href="/study?history=1">{icon('history')}作答记录</a></div>'''
+    def assessment(topic):
+        pool=[k for k,(x,q) in bank.items() if x['id']==topic and q['origin']=='AI生成']
+        done=sum(k in latest for k in pool)
+        waiting=any(r['topic']==topic and r.get('count')==3 and r['status']=='pending' for r in study.requests_for_agent(root))
+        fresh=[k for k in pool if k not in latest and bank[k][1].get('level')=='自适应']
+        link=f'/study?bank=ai&amp;scope={topic}'
+        if waiting:action=f'<a href="{link}">等待宿主 Agent 出题 · 刷新进度</a>'
+        elif fresh:action=f'<a class="mini" href="/study?q={fresh[0]}&amp;scope={topic}&amp;bank=ai">继续测评 · 剩 {len(fresh)} 题</a>'
+        elif done>=5:
+            state=adaptive.profiles(bank,history).get(topic,{})
+            action=('<form method="post" action="/generate">'+field('token',token)+field('id',secrets.token_hex(16))+field('topic',topic)+field('level','自适应')+f'<button>申请自适应测评 · 3 题</button></form><small>近期方向 · {state.get("strategy","探索")}　由宿主 Agent 出题</small>')
+        elif done<len(pool):
+            key=next(k for k in pool if k not in latest)
+            action=f'<a href="/study?q={key}&amp;scope={topic}&amp;bank=ai">继续练习 · 还差 {5-done} 题开启测评</a>'
+        else:action=f'<a href="{link}">请 Agent 补充基础练习</a>'
+        progress=' data-waiting' if waiting else ''
+        return f'<div class="assessment" id="assessment-{topic}"{progress}><b>本节 AI 练习 · 已做 {done} / {len(pool)}</b>{action}</div>'
     def filters():
         return field('mode','review' if review else 'free' if free else '')+field('bank',category)+field('scope',scope)
     def page(content,wiki=False):
@@ -60,7 +77,12 @@ def practice(root,params,token):
     if get('result'):
         r=next(x for x in history if x['id']==get('result'))
         k=r['question'];t,q=bank[k];p=r['payload']
-        out=f'<section data-completed="{r["id"]}"><small>{e(t["title"])}</small><h2>{e(q["stem"])}</h2><p>你的答案　{e("、".join(p["answer"]))}</p><b class="verdict" data-result="{p["result"]}">{result_label(p)}</b>'
+        out=f'<section data-completed="{r["id"]}"><small>{e(t["title"])}</small><h2>{e(q["stem"])}</h2><p>你的答案　{e("、".join(p["answer"]))}</p>'
+        if p['result']=='wrong':
+            out+=f'<a class="verdict" data-result="wrong" href="/study?q={k}{suffix}">{icon("retry")} {result_label(p)}</a>'
+        else:
+            out+=f'<b class="verdict" data-result="{p["result"]}">{result_label(p)}</b>'
+
         if p['note']:out+='<p>'+e(p['note'])+'</p>'
         waiting='' if r['feedback'] else ' data-waiting'
         out+=f'<div aria-live="polite" id="msg-{r["id"]}"{waiting}>'
@@ -82,13 +104,15 @@ def practice(root,params,token):
             out+=f'<article><div><b>{icon("spark")} 举一反三</b><small>用 AI 变式再试一次，原题记录会保留。</small></div><a class="mini" href="/study?q={variant}&amp;bank=ai">练同类题</a></article>'
         plan=adaptive.schedule(bank,history)
         nextkeys=adaptive.recommend(bank,history,order,k,plan=plan,include_pending=review,focus=journal.focus(root,bank,history))
-        if free and k in order:nextkeys=order[order.index(k)+1:]
+        if q.get('level')=='自适应':
+            nextkeys=[x for x in bank if x not in latest and bank[x][1].get('request_id')==q['request_id']] or nextkeys
+        if free and k in order and q.get("level")!="自适应":nextkeys=order[order.index(k)+1:]
         if k in plan and p['result']=='correct' and latest[k]['id']==r['id']:
             out+=f'<small class="review-plan">下次复习 · {plan[k][0].isoformat()}</small>'
         out+=f'<div class="learn"><a href="/study?q={k}{suffix}">再做这题</a><a href="/study?topic={t["id"]}">回看知识点</a>'
         if nextkeys:out+=f'<a class="pill" href="/study?q={nextkeys[0]}{suffix}">下一题 →</a>'
         else:out+='<a class="pill" href="/study">查看进度</a>'
-        return page(out+'</div>')
+        return page(out+'</div>'+assessment(t['id']))
     if get('q'):
         k=get('q');t,q=bank[k];opts=q.get('options',[])
         kind='多选' if q.get('multi') else ('单选' if opts else '填空')
@@ -112,6 +136,7 @@ def practice(root,params,token):
         order=[k for k in bank if bank[k][0]==t or t['id'] in bank[k][1].get('topics',[])]
         out,standalone=knowledge.wiki(root,book,t,records,order,latest,token,get)
         if standalone:return page(out+'</div></div>',wiki=True)
+        out+=assessment(t['id'])
         active=workbench.config(root)[0]
         choices=[k for k in order if k not in latest]+[k for k in order if k in latest]
         for i,slot in enumerate(('slot1','slot2')):
@@ -142,10 +167,13 @@ def practice(root,params,token):
             out+=f'<a aria-current="{str(key==scope).lower()}" href="/study?bank={category}&amp;scope={key}">{e(name)}</a>'
         out+='</nav>'
         if category=='ai':
+            if scope:out+=assessment(scope)
+            else:out+='<small>选定知识点后，完成五道不同的 AI 题即可申请三题测评。</small>'
             options=''.join(f'<option value="{t["id"]}"{" selected" if scope==t["id"] else ""}>{e(t["title"])}</option>' for t in book['topics'])
             out+='<section><form method="post" action="/generate">'+field('token',token)+field('id',secrets.token_hex(16))
             out+=f'<select aria-label="知识点" name="topic">{options}</select> <select aria-label="练习方向" name="level"><option>基础</option><option>变式</option><option>提高</option><option>验证</option></select> <button>{icon("spark")} 请 Agent 出一题</button></form><small>请求保存在本课程，Agent 处理并核对后发布。刷新此页查看进度。</small>'
             for req in study.requests_for_agent(root):
+                if scope and req['topic']!=scope:continue
                 item=next((key for key,(topic,q) in bank.items() if q.get('request_id')==req['id']),None)
                 status=f'<a href="/study?q={item}&amp;bank=ai">已发布，开始练习 →</a>' if item else '等待 Agent' if req['status']=='pending' else '题目已更新'
                 out+=f'<small>{e(req["title"])} · {e(req["level"])}　{status}</small>'

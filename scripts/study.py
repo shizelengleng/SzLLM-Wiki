@@ -56,6 +56,14 @@ def validate(book, records):
             check(len(set(opts))==len(opts) and (not opts or (2<=len(opts)<=6 and set(q['answer'])<=set(opts))),'选项与答案不匹配')
             check(q.get('multi') or len(q['answer'])==1,'单选和填空只允许一个标准答案，别名放 aliases')
 
+    ids={x['id'] for x in book['topics']}
+    for path in book.get('paths',[]):
+        strings(path,'title example')
+        nodes=path['nodes']
+        check(isinstance(nodes,list) and len(nodes)>=2 and all(k in ids for k in nodes),'学习路径节点无效')
+        check(isinstance(path['steps'],list) and len(path['steps'])==len(nodes)-1 and all(isinstance(x,str) and x.strip() for x in path['steps']),'路径关系不完整')
+    for t in book['topics']:
+        if 'card' in t:strings(t['card'],'rule cue check')
     registered={q['id']:(t['id'],q) for t in book['topics'] for q in t['questions']}
     for paper in book.get('papers',{}).values():
         numbers=set()
@@ -195,13 +203,24 @@ def requests_for_agent(root):
 
 
 def request_question(root,topic,level,token):
-    if not re.fullmatch('[0-9a-f]{32}',token) or level not in ('基础','变式','提高','验证'):
+    if not re.fullmatch('[0-9a-f]{32}',token) or level not in ('基础','变式','提高','验证','自适应'):
         raise ValueError('出题请求无效')
     book=load(root/'course.json')
     validate(book,load(root/'manifest.json'))
     t=next((t for t in book['topics'] if t['id']==topic),None)
     if not t: raise ValueError('知识点已变化')
     path=root/'generation'/(token+'.json')
+    if level=='自适应':
+        with store.writing(root):
+            if path.exists() or any(r['topic']==topic and r['level']==level and r['status']=='pending' for r in requests_for_agent(root)):return
+            book=load(root/'course.json')
+            keys={k for k,x,q in items(book) if x['id']==topic and q['origin']=='AI生成'}
+            done={a['question'] for a in history(root) if 'parent' not in a['payload']}
+            if len(keys & done)<5:raise ValueError('请先完成当前知识点的五道不同 AI 题')
+            if any(k not in done and q.get('level')==level for k,x,q in items(book) if k in keys):
+                raise ValueError('请先完成上一组测评')
+            save(path,encode(dict(id=token,topic=topic,title=t['title'],level=level,count=3,sha256=t['sha256'],status='pending')))
+        return
     if level=='验证':
         import journal
         bank={k:(x,q) for k,x,q in items(book)}
@@ -215,6 +234,38 @@ def request_question(root,topic,level,token):
         save(path,encode(dict(id=token,topic=topic,title=t['title'],level=level,sha256=t['sha256'],status='pending')))
 
 
+def add_batch(root,token,rows):
+    if not re.fullmatch('[0-9a-f]{32}',token):raise ValueError('编号无效')
+    with store.writing(root):
+        path=root/'generation'/(token+'.json')
+        req=load(path)
+        if req['status']!='pending' or req.get('count')!=3 or not isinstance(rows,list) or len(rows)!=3:
+            raise ValueError('请一次提交三题')
+        book=load(root/'course.json')
+        t=next(x for x in book['topics'] if x['id']==req['topic'])
+        if t['sha256']!=req['sha256']:raise ValueError('资料版本已变')
+        batch=[q for q in t['questions'] if q.get('request_id')==token]
+        if not batch:
+            stems={''.join(q['stem'].split()) for q in t['questions']}
+            angles=set()
+            for i,row in enumerate(rows):
+                if not isinstance(row,dict):raise ValueError('每题须为对象')
+                q={k:v for k,v in row.items() if k in ('angle','stem','answer','options','integer','aliases','hint','explain','probe','basis')}
+                angle=q.get('angle','').strip()
+                stem=''.join(q['stem'].split())
+                if not angle or angle in angles or stem in stems:raise ValueError('请更换重复的考查角度或题干')
+                if type(q['basis']) is not int or q['basis'] not in t['pages']:raise ValueError('请核对依据页')
+                if not q.get('options') and len(q['answer'])!=1:raise ValueError('填空题只填一个标准答案')
+                angles.add(angle);stems.add(stem)
+                q.update(id=f'adapt-{token}-{i}',level='自适应',request_id=token,origin='AI生成',page=q['basis'],multi=len(q['answer'])>1)
+                batch.append(q)
+            t['questions'].extend(batch)
+            _publish(root,book)
+        if len(batch)!=3:raise ValueError('请检查本组记录')
+        req.update(status='published',question=batch[0]['id'],questions=[q['id'] for q in batch])
+        store.write(path,req)
+
+
 def add_question(root,token,q):
     with store.writing(root):
         _add(root,token,q)
@@ -224,6 +275,7 @@ def _add(root,token,q):
     if not re.fullmatch('[0-9a-f]{32}',token): raise ValueError('编号无效')
     path=root/'generation'/(token+'.json')
     req=load(path)
+    if req.get('count',1)!=1:raise ValueError('请通过 agent apply 提交整组题')
     if req['status']!='pending' or q['origin']!='AI生成':raise ValueError('仅允许向待处理任务添加 AI 题')
     book=load(root/'course.json')
     t=next(t for t in book['topics'] if t['id']==req['topic'])

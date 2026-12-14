@@ -3,9 +3,9 @@ from html import escape as e
 import re
 import records
 
-NAMES={'directory':'知识目录','practice':'专项练习','verify':'值得再练','progress':'练习进度','capture':'贴图答疑','slot1':'随页练习一','slot2':'随页练习二'}
+NAMES={'directory':'知识目录','practice':'专项练习','verify':'值得再练','progress':'练习进度','capture':'贴图答疑','slot1':'随页练习一','figures':'分步图解','slot2':'随页练习二'}
 PRESETS={'daily':'日常学习','focus':'沉浸阅读','exam':'考前复习'}
-DEFAULTS={'daily':list(NAMES)[:-1],'focus':['directory','capture'],'exam':['practice','directory','verify','progress','capture','slot1','slot2']}
+DEFAULTS={'daily':list(NAMES)[:-1],'focus':['directory','capture','figures'],'exam':['practice','directory','verify','progress','capture','figures','slot1','slot2']}
 ROUTES={'wiki':'/study?wiki=1','journal':'/journal','history':'/study?history=1','review':'/study?mode=review','papers':'/study?papers=all','sources':'/'}
 
 

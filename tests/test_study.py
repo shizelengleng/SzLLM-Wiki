@@ -13,6 +13,43 @@ class CourseTest(unittest.TestCase):
         study.save(self.root/'manifest.json',study.encode([dict(source=t['source'],sha256=t['sha256'],units=103)]))
         study.publish(self.root,self.book)
         self.keys=[k for k,t,q in study.items(self.book)]
+    def test_assessment_batch(self):
+        import agent, records
+        t=self.book['topics'][0]
+        token='e'*32
+        for i in range(5):
+            t['questions'].append(dict(id=f'seed-{i}',stem=f'题目{i}',answer=['1'],options=[],integer=True,
+                origin='AI生成',basis=t['pages'][0],page=t['pages'][0],hint='提示',probe='追问',explain='讲解'))
+        study.publish(self.root,self.book)
+        keys=[k for k,_,q in study.items(self.book) if q['id'].startswith('seed-')]
+        for i,k in enumerate(keys[:4]+keys[:1]):
+            study.submit(self.root,k,f'{i:032x}',['1'],'sure','',False)
+        def request(ident):study.request_question(self.root,t['id'],'自适应',ident)
+        with self.assertRaises(ValueError):request(token)
+        study.submit(self.root,keys[-1],'c'*32,['2'],'sure','',False)
+        request(token);request('d'*32)
+        self.assertEqual(len(study.requests_for_agent(self.root)),1)
+        task=agent.next_task(self.root)
+        self.assertEqual(task['student_state']['strategy'],'巩固')
+        path=Path(task['file']);draft=records.load(path)
+        for j,q in enumerate(draft):q.update(angle=str(j),stem=f'测评{j}',answer=['1'],hint='提示',probe='追问',explain='解析')
+        draft[2]['angle']='0';records.write(path,draft)
+        with self.assertRaises(ValueError):agent.apply(self.root,token)
+        self.assertEqual(records.load(self.root/'course.json'),self.book)
+        draft[2]['angle']='2';records.write(path,draft)
+        self.assertEqual(agent.apply(self.root,token)['count'],3)
+        self.assertEqual(len(study.requests_for_agent(self.root)[0]['questions']),3)
+        with self.assertRaises(ValueError):request('d'*32)
+
+    def test_retry_wrong_preserves_filters(self):
+        key=self.keys[0]
+        ident='f'*32
+        study.submit(self.root,key,ident,['123'],'sure','',False)
+        topic=self.book['topics'][0]['id']
+        page=practice.practice(self.root,dict(result=[ident],mode=['free'],bank=['original'],scope=[topic]),'x')
+        self.assertIn(f'<a class="verdict" data-result="wrong" href="/study?q={key}&amp;mode=free&amp;bank=original&amp;scope={topic}">',page)
+        self.assertEqual(len(study.history(self.root)),1)
+
     def test_dialogue(self):
         for _ in range(2):study.submit(self.root,self.keys[0],'a'*32,['123'],'sure','',False)
         job=study.pending(self.root)

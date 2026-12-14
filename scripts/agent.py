@@ -62,6 +62,11 @@ def next_task(root,wanted=None):
         ranked=adaptive.recommend(bank,history,bank,plan=plan,focus=focus)
         task['student_state']=states.get(topic,dict(strategy='探索',recent=[],distinct=0,independent=0,gaps=0))
         if topic in focus:task['student_state']['verification']=focus[topic]
+        if task.get('level')=='自适应':
+            task['count']=3
+            task['existing']=[q['stem'] for t,q in bank.values() if t['id']==topic]
+            task['attempts']=[dict(stem=bank[a['question']][1]['stem'],answer=a['payload']['answer'],outcome=adaptive.outcome(a['payload'])) for a in history if 'parent' not in a['payload'] and a['question'] in bank and bank[a['question']][0]['id']==topic][-8:]
+            task['instruction']+=' 一次填写数组中的三题，angle 各写一项不同能力。依据实际作答选取易错步骤、边界条件及迁移情境。独立复算，解析写出条件、中间步骤与检验方法。避开已有题干。'
         if task.get('level')=='验证':
             signal=focus.get(topic,{})
             if task.get('verification_event') and task['verification_event']!=signal.get('event','')+'@'+signal.get('revision',''):
@@ -76,6 +81,8 @@ def next_task(root,wanted=None):
 def _next_task(root,wanted=None):
     status=inspect(root)
     if any(not msg.startswith(('attempts/','generation/')) for msg in status['issues']):return dict(action='repair',**status)
+    if not wanted:
+        wanted=next((r['id'] for r in study.requests_for_agent(root) if r.get('count')==3 and r['status']=='pending'),None)
     pending=[r for r in records.history(root) if r['feedback'] is None and (not wanted or wanted==r['id'])]
     if pending:
         row=pending[0];p=row['payload'];q=p['question'];token=row['id']
@@ -83,7 +90,7 @@ def _next_task(root,wanted=None):
         if not path.exists():records.save(path,'')
         thread=[r for r in records.history(root) if 'parent' in p and (r['id']==p['parent'] or r['payload'].get('parent')==p['parent']) and r['created']<row['created']]
         topic=next((t['id'] for k,t,_ in study.items(records.load(root/'course.json')) if k==row['question']),None)
-        return dict(action='reply',_topic=topic,id=token,file=str(path),instruction='只写给学生的简短中文反馈。先回应追问，依据已知信息解释一步，至多再问一个问题。',stem=q['stem'],options=q.get('options',[]),standard=q['answer'],basis=q['explain'],answer=p['answer'],note=p['note'],confidence=p['confidence'],assisted=p['assisted'],result=p['result'],request=p.get('request'),recent=[[r['payload'].get('request'),r['feedback']] for r in thread[-3:]],issues=status['issues'])
+        return dict(action='reply',_topic=topic,id=token,file=str(path),instruction='只写给学生的简短中文反馈。对照作答与标准答案，指出决定结果的一步，给出推导和可复算的检查方法。只在有帮助时追问。',stem=q['stem'],options=q.get('options',[]),standard=q['answer'],basis=q['explain'],answer=p['answer'],note=p['note'],confidence=p['confidence'],assisted=p['assisted'],result=p['result'],request=p.get('request'),recent=[[r['payload'].get('request'),r['feedback']] for r in thread[-3:]],issues=status['issues'])
     book=records.load(root/'course.json')
     for t,j in study.knowledge.pending_notes(root):
         token=j['id']
@@ -107,7 +114,7 @@ def _next_task(root,wanted=None):
         if not path.exists():
             template=dict(stem='',answer=[''],options=[],hint='',explain='',probe='',basis=t['pages'][0])
             if req['level']=='变式':template['parent']=original['id']
-            records.write(path,template)
+            records.write(path,[dict(template,angle='') for _ in range(3)] if req.get('count')==3 else template)
         return dict(action='generate',_topic=t['id'],id=token,file=str(path),instruction='填写草稿。填空题 options 留空，选择题填 2 到 6 个选项，answer 是完整答案字符串数组。核对依据页 basis。',level=req['level'],verification_event=req.get('verification_event',''),topic=t['title'],body=t['body'],evidence=t.get('evidence',{}),pages=t['pages'],source=t['source'],original=original,issues=status['issues'])
     if blocked:return dict(action='repair',blocked=blocked,**status)
     if wanted:raise ValueError('任务不存在或已完成')
@@ -125,6 +132,9 @@ def apply(root,token):
         else:study.knowledge.answer_note(root,token,text)
     else:
         q=records.load(path)
+        if task.get('count')==3:
+            study.add_batch(root,token,q)
+            return dict(ok=True,id=token,count=3)
         if not isinstance(q,dict):raise ValueError('单题草稿必须是 JSON 对象')
         for key in ('stem','hint','explain','probe'):
             if not isinstance(q.get(key),str) or not q[key].strip():raise ValueError(f'请补充 {key}')
@@ -144,7 +154,7 @@ def prepare(root,source,page):
     if not path.exists():
         title=records.load(root/'course.json')['title'] if (root/'course.json').exists() else Path(source).stem
         records.write(path,dict(course=title,title='',body='',chapter='',summary='',evidence={},links={},source=source,sha256=row['sha256'],page=page,questions=[],question=dict(origin='AI生成',stem='',options=[],answer=[''],basis=page,hint='',explain='',probe='')))
-    return dict(file=str(path),action='fill',instruction='先核对相关资料，按 references/wiki.md 填写 title、body、evidence 和 questions 数组，见 references/questions.md。单题也可沿用 question。然后执行 commit --file 此文件。')
+    return dict(file=str(path),action='fill',instruction='先核对相关资料，按 references/wiki.md 填写 title、body、evidence 和 questions 数组，见 references/questions.md。每节至少五道角度不同的 AI 题。填写 card 的 rule、cue、check。然后执行 commit --file 此文件。')
 
 
 def commit(root,path):
@@ -163,7 +173,7 @@ def commit(root,path):
             topic=next((t for t in book['topics'] if t['id']==tid),None)
             if topic is None:
                 topic=dict(id=tid,title=d['title'],body=d['body'],source=d['source'],sha256=d['sha256'],pages=[d['page']],questions=[])
-                for name in ('evidence','links','summary','chapter'):
+                for name in ('evidence','links','summary','chapter','card'):
                     if name in d:topic[name]=d[name]
                 book['topics'].append(topic)
             elif not d.get('questions') or any(topic[k]!=d[k] for k in ('source','sha256','body')):

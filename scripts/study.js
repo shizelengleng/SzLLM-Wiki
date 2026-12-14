@@ -303,3 +303,26 @@ for(const form of document.querySelectorAll('#notes form,#edit form')){
     const id=document.createElement('input');id.type='hidden';id.name='receipt';id.value=receipt;form.append(id);remember(receipt);
   });
 }
+
+for (const lesson of document.querySelectorAll('figure.lesson')) {
+  const groups = [...lesson.querySelectorAll('.track')];
+  let track = 0, step = 0;
+  function show() {
+    groups.forEach((group,i) => group.hidden = i !== track);
+    const slides = [...groups[track].children];
+    slides.forEach((slide,i) => slide.hidden = i !== step);
+    lesson.querySelectorAll('[data-track]').forEach(b => b.setAttribute('aria-pressed',String(+b.dataset.track === track)));
+    lesson.querySelector('output').textContent = `${step+1} / ${slides.length}`;
+    lesson.querySelector('[data-go=back]').disabled = step === 0;
+    lesson.querySelector('[data-go=next]').disabled = step === slides.length - 1;
+  }
+  lesson.addEventListener('click',event => {
+    const button = event.target.closest('button');
+    if (!button || button.disabled) return;
+    if (button.dataset.track !== undefined) {track = +button.dataset.track; step = 0;}
+    else if (button.dataset.go === 'start') step = 0;
+    else step += button.dataset.go === 'next' ? 1 : -1;
+    show();
+  });
+  show();lesson.hidden = false;
+}
