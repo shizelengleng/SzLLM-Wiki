@@ -23,7 +23,7 @@ def layout(body,settings=False,importing=False,studying=False,wiki=False,journal
     nav=[('/study','book','复习'),('/','pages','资料'),('/import','upload','导入'),('/settings','settings','设置'),('/study?wiki=1','list','Wiki'),('/journal','history','答疑')]
     links=''.join(f'<a href="{path}" aria-current="{str(i==active).lower()}">{icon(key)}{title}</a>' for i in (0,4,1,5,2,3) for path,key,title in [nav[i]])
     css=Path(__file__).with_name('paper.css').read_text('utf-8-sig')
-    return f'''<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>SzLLM-Wiki · {nav[active][2]}</title><style>{css}</style></head><body><header><a href="/study" class="logo">{icon('book')}SzLLM-Wiki</a><nav>{links}</nav></header><main>{body}</main></body></html>'''
+    return f'''<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" type="image/png" href="/icon32.png"><title>SzLLM-Wiki · {nav[active][2]}</title><style>{css}</style></head><body><header><a href="/study" class="logo"><img src="/icon128.png" alt="" width="36" height="36" style="border-radius:50%">SzLLM-Wiki</a><nav>{links}</nav></header><main>{body}</main></body></html>'''
 
 
 def source(q):

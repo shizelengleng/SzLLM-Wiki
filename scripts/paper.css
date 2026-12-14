@@ -166,3 +166,6 @@ main:has(.formats) form{margin-top:22px}
 .study-slot summary{font-weight:600}.study-slot summary small{display:inline-block;margin-left:6px;color:#466e69}
 .study-slot>button{padding:6px 10px;margin:10px 0;font-size:13px}.slot-content{min-width:0;overflow-wrap:anywhere}
 @media(max-width:760px){.deskgrid.reversed{grid-template-columns:minmax(0,1fr)}.layout-tabs button{padding:9px;font-size:13px}.slot-content .exam{padding:12px}.study-slot{padding:10px}}
+
+header .logo img{vertical-align:middle;margin-right:8px;transform:translateY(-2px)}
+@media(max-width:520px){header .logo img{width:28px;height:28px;margin-right:5px}}

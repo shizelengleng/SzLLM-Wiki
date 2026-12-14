@@ -1,4 +1,4 @@
-# SzLLM-Wiki
+# <img src="connector/icon128.png" width="56" alt=""> SzLLM-Wiki
 
 SzLLM-Wiki 是面向大学生的轻量复习工作台。宿主 Agent 将课件、笔记和往年试卷整理成带出处的知识页和配套题库。读到疑惑处，你可以回看原页、截图提问，或就地做一道练习。课程和学习记录保存在本地，离开 Agent 后仍可阅读、答题和按计划复习。
 

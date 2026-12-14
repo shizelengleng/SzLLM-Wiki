@@ -54,6 +54,9 @@ class Catalogue(BaseHTTPRequestHandler):
             return self.reply('studywiki')
         path=urlsplit(self.path)
         key=path.path.split('/')[-1]
+        if path.path in ('/icon32.png', '/icon128.png'):
+            asset = Path(__file__).resolve().parents[1] / 'connector' / path.path[1:]
+            return self.reply(asset.read_bytes(), 'image/png')
         if path.path=='/journal' or path.path.startswith('/journal-image/'):
             import journal
             root=self.server.manifest.parent
