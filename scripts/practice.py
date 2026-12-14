@@ -1,0 +1,200 @@
+from html import escape as e
+from urllib.parse import parse_qs
+import secrets
+import study, views
+
+import knowledge, adaptive, journal, workbench
+from paper import dashboard,icon,badge,reason,source
+
+
+def field(name,value):
+    return f'<input type="hidden" name="{name}" value="{e(value)}">'
+
+
+def result_label(p):
+    return {'correct':'答对了','wrong':'再想一想','review':'需要复核'}[p['result']]
+
+
+def practice(root,params,token):
+    get=lambda k:params.get(k,[''])[0]
+    if not (root/'course.json').exists():
+        return views.layout('<h1>准备复习</h1><section>请先导入资料，再告诉 Agent 想复习的章节。知识页和练习发布后会显示在这里。</section>')
+    book=study.load(root/'course.json')
+    records=study.load(root/'manifest.json')
+    if get('papers') or not book['topics']:
+        import question_bank
+        bank={k:(t,q) for k,t,q in study.items(book)}
+        return views.layout('<div class="practice">'+question_bank.listing(book,records,bank,pending=get('papers')=='pending')+'</div>',studying=True)
+    study.validate(book,records)
+    bank={key:(t,q) for key,t,q in study.items(book)}
+    history=[r for r in study.history(root) if r['question'] in bank]
+    chat=[r for r in history if "parent" in r["payload"]]
+    history=[r for r in history if "parent" not in r["payload"]]
+    latest={r['question']:r for r in history}
+    def passed(r):
+        p=r['payload']
+        return p['result']=='correct' and p['confidence']=='sure' and not p['assisted']
+    due=[k for k,v in latest.items() if not passed(v)]
+    todo=[k for k in bank if k not in latest]
+    category=get('bank') if get('bank') in ('original','adapted','ai') else ''
+    scope=next((t['id'] for t in book['topics'] if t['id']==get('scope')), '')
+    free=get('mode')=='free'
+    review=get('mode')=='review'
+    order=[k for k in (due if review else bank) if (not category or source(bank[k][1])==category) and (not scope or bank[k][0]['id']==scope or scope in bank[k][1].get('topics',[]))]
+    suffix=('&amp;mode=review' if review else '&amp;mode=free' if free else '')+('&amp;bank='+category if category else '')+('&amp;scope='+scope if scope else '')
+    body=f'''<div class="practice"><div class="learn"><a href="/study">{icon('list')}知识目录</a><a href="/study?mode=review">{icon('retry')}再练一次 · {len(due)}</a><a href="/study?history=1">{icon('history')}作答记录</a></div>'''
+    def filters():
+        return field('mode','review' if review else 'free' if free else '')+field('bank',category)+field('scope',scope)
+    def page(content,wiki=False):
+        start='<div class="practice">' if wiki or content.startswith('<div class="deskhead">') else body
+        return views.layout(start+content+'</div><script src="/study.js" defer></script>',studying=True,wiki=wiki)
+    def ref(t,n,source_name=None):
+        i=next(i for i,r in enumerate(records) if r['source']==(source_name or t['source']))
+        return f'<a href="/read/{i}?n={n}" target="_blank" rel="noopener">第 {n} 页 ↗</a>'
+    if get('history'):
+        rows=''
+        for r in reversed(history):
+            p=r['payload']
+            rows+=f'<article class="attempt"><div><b>{e(p["question"]["stem"])}</b><small>{badge(p["question"])} · {reason(p)} · {"已讲评" if r["feedback"] else "等待 Agent"}</small></div><a href="/study?result={r["id"]}">查看讲评</a></article>'
+        return page('<h1>作答记录</h1>'+(rows or '还没有提交过答案。'))
+    if get('result'):
+        r=next(x for x in history if x['id']==get('result'))
+        k=r['question'];t,q=bank[k];p=r['payload']
+        out=f'<section data-completed="{r["id"]}"><small>{e(t["title"])}</small><h2>{e(q["stem"])}</h2><p>你的答案　{e("、".join(p["answer"]))}</p><b class="verdict" data-result="{p["result"]}">{result_label(p)}</b>'
+        if p['note']:out+='<p>'+e(p['note'])+'</p>'
+        waiting='' if r['feedback'] else ' data-waiting'
+        out+=f'<div aria-live="polite" id="msg-{r["id"]}"{waiting}>'
+        if r['feedback']:
+            out+=f'<div class="call"><small>{e(r["provider"])} 讲评</small><p>{e(r["feedback"])}</p></div>'
+        else:
+            out+=f'<p>{e(q["probe"] if p["result"]=="correct" else q["hint"])}</p><small>作答已保存。等待 Agent 讲评，稍后可从作答记录查看。<a href="/study?result={r["id"]}{suffix}">刷新讲评</a></small>'
+        out+=f'</div><details><summary>核对答案与依据</summary><p>{e("、".join(q["answer"]))}　{ref(t,q["basis"],q.get("basis_source"))}</p><p>{e(q["explain"])}</p></details></section>'
+        out+='<section><h2>接着聊这一步</h2>'
+        for msg in chat:
+            if msg['payload']['parent']==r['id']:
+                waiting='' if msg['feedback'] else ' data-waiting'
+                out+=f"<div id='msg-{msg['id']}' aria-live='polite'{waiting}><p>你　{e(msg['payload']['request'])}</p><p class='call'>{e(msg['feedback'] or '已排队，等待 Agent 回答')}</p></div>"
+        out+='<form method="post" action="/followup">'+field('parent',r['id'])+field('id',secrets.token_hex(16))+field('token',token)+filters()
+        out+='<textarea rows="2" name="note" maxlength="1000" placeholder="写下你的推理，或说说哪一步没看懂。"></textarea><button>发给 Agent</button><button class="secondary" name="request" value="请换一个例子">换个例子</button><button class="secondary" name="request" value="请用更简单的话解释">说简单点</button></form><small>追问不计分。收到回复后会自动显示。</small></section>'
+        variants=[k2 for k2,(t2,q2) in bank.items() if q2.get('parent')==q['id']]
+        if variants:
+            variant=next((x for x in variants if x not in latest),variants[0])
+            out+=f'<article><div><b>{icon("spark")} 举一反三</b><small>用 AI 变式再试一次，原题记录会保留。</small></div><a class="mini" href="/study?q={variant}&amp;bank=ai">练同类题</a></article>'
+        plan=adaptive.schedule(bank,history)
+        nextkeys=adaptive.recommend(bank,history,order,k,plan=plan,include_pending=review,focus=journal.focus(root,bank,history))
+        if free and k in order:nextkeys=order[order.index(k)+1:]
+        if k in plan and p['result']=='correct' and latest[k]['id']==r['id']:
+            out+=f'<small class="review-plan">下次复习 · {plan[k][0].isoformat()}</small>'
+        out+=f'<div class="learn"><a href="/study?q={k}{suffix}">再做这题</a><a href="/study?topic={t["id"]}">回看知识点</a>'
+        if nextkeys:out+=f'<a class="pill" href="/study?q={nextkeys[0]}{suffix}">下一题 →</a>'
+        else:out+='<a class="pill" href="/study">查看进度</a>'
+        return page(out+'</div>')
+    if get('q'):
+        k=get('q');t,q=bank[k];opts=q.get('options',[])
+        kind='多选' if q.get('multi') else ('单选' if opts else '填空')
+        typ='checkbox' if q.get('multi') else 'radio'
+        pos=sum(x in latest for x in order) if not review else len(order)
+        label='已练' if not review else '待重练'
+        out=f'<section class="exam" data-kind="{source(q)}"><div class="question-meta"><span>{e(t["title"])}</span><span>{label} {pos} / {len(order)}</span></div><progress value="{pos}" max="{len(order)}"></progress><small>{kind} · {badge(q)}　{"出处" if source(q)=="original" else "知识依据"}{ref(t,q["page"],q.get("source"))}</small><h2>{e(q["stem"])}</h2><form method="post" action="/answer">'
+        out+=field('token',token)+field('id',secrets.token_hex(16))+field('key',k)+filters()
+        for index,opt in enumerate(opts):
+            out+=f'<label><input type="{typ}" name="answer" value="{e(opt)}"><span class="letter">{chr(65+index)}</span><span>{e(opt)}</span></label>'
+        if not opts:out+='<input type="text" name="answer" placeholder="填写答案" required maxlength="300">'
+        out+=f'''<input type="hidden" name="assisted" value="0"><details id="hint"><summary>给我一点提示</summary><p>{e(q['hint'])}</p></details>
+        <details><summary>补充我的思路，或告诉 Agent 卡在哪里</summary><textarea name="note" rows="3" maxlength="1000" placeholder="不记得术语也可以，按自己的理解写。"></textarea></details>
+        <div class="send"><label class="unsure"><input type="checkbox" name="uncertain" value="1">这题没把握</label><button name="confidence" value="sure">提交答案 {icon("arrow")}</button></div></form></section>'''
+        following=order[order.index(k)+1:] if k in order else []
+        if following:out+=f'<a href="/study?q={following[0]}{suffix}">先跳过这题 →</a>'
+        return page(out)
+    wiki=bool(get('topic') or get('wiki'))
+    if wiki:
+        t=next(t for t in book['topics'] if t['id']==get('topic')) if get('topic') else book['topics'][0]
+        order=[k for k in bank if bank[k][0]==t or t['id'] in bank[k][1].get('topics',[])]
+        out,standalone=knowledge.wiki(root,book,t,records,order,latest,token,get)
+        if standalone:return page(out+'</div></div>',wiki=True)
+        active=workbench.config(root)[0]
+        choices=[k for k in order if k not in latest]+[k for k in order if k in latest]
+        for i,slot in enumerate(('slot1','slot2')):
+            if slot not in workbench.current(root):continue
+            key=choices[i%len(choices)] if choices else ''
+            out+=f'<details class="study-slot" data-slot="{slot}" data-layout="{active}" data-question="{key}"><summary>{workbench.NAMES[slot]} <small></small></summary><button class="secondary" type="button">固定本题</button> <button class="secondary" type="button">放弃草稿</button><div class="slot-content"></div></details>'
+        suffix='&amp;scope='+t['id']
+    elif review:
+        fixed=[k for k in latest if k not in due and any(r['question']==k and r['payload']['result']=='wrong' for r in history)]
+        corrected=get('tab')=='fixed'
+        if corrected:
+            order=fixed;suffix=''
+        out=f'''<h1>错题回顾</h1><div class="reviewtabs"><a aria-current="{str(not corrected).lower()}" href="/study?mode=review">待重练 {len(due)}</a><a aria-current="{str(corrected).lower()}" href="/study?mode=review&amp;tab=fixed">已订正 {len(fixed)}</a></div>'''
+        for key in order:
+            topic,q=bank[key];row=latest[key];payload=row['payload']
+            last_wrong=next((r for r in reversed(history) if r['question']==key and r['payload']['result']=='wrong'),None)
+            detail='上次错答　'+e('、'.join(last_wrong['payload']['answer'])) if last_wrong else '上次作答　'+e('、'.join(payload['answer']))
+            if corrected: detail+='<span class="rectified">订正后　'+e('、'.join(payload['answer']))+'</span>'
+            out+=f'''<article class="correction"><div><small>{e(topic['title'])} · {badge(q)}　{reason(payload)}</small><h2>{e(q['stem'])}</h2><p>{detail}</p><a href="/study?result={row['id']}">查看讲评</a></div><a class="mini" href="/study?q={key}{suffix}">再练一次</a></article>'''
+        if not order:
+            out+='<section class="calm">'+('已订正的题目会留在这里。' if corrected else '暂时没有需要重练的题。答错、看过提示和没把握的题都会出现在这里。')+'<p><a href="/study">返回知识目录 →</a></p></section>'
+        return page(out)
+    elif category:
+        title={'original':'资料原题','adapted':'改编题','ai':'AI 生成'}[category]
+        out=f'<h1>{title}</h1><p style="text-align:center">共 {len(order)} 题　·　已练 {sum(k in latest for k in order)} 题</p>'
+        out+='<nav class="topics" aria-label="筛选知识点">'
+        for key,name in [('', '全部')]+[(t['id'],t['title']) for t in book['topics']]:
+            out+=f'<a aria-current="{str(key==scope).lower()}" href="/study?bank={category}&amp;scope={key}">{e(name)}</a>'
+        out+='</nav>'
+        if category=='ai':
+            options=''.join(f'<option value="{t["id"]}"{" selected" if scope==t["id"] else ""}>{e(t["title"])}</option>' for t in book['topics'])
+            out+='<section><form method="post" action="/generate">'+field('token',token)+field('id',secrets.token_hex(16))
+            out+=f'<select aria-label="知识点" name="topic">{options}</select> <select aria-label="练习方向" name="level"><option>基础</option><option>变式</option><option>提高</option><option>验证</option></select> <button>{icon("spark")} 请 Agent 出一题</button></form><small>请求保存在本课程，Agent 处理并核对后发布。刷新此页查看进度。</small>'
+            for req in study.requests_for_agent(root):
+                item=next((key for key,(topic,q) in bank.items() if q.get('request_id')==req['id']),None)
+                status=f'<a href="/study?q={item}&amp;bank=ai">已发布，开始练习 →</a>' if item else '等待 Agent' if req['status']=='pending' else '题目已更新'
+                out+=f'<small>{e(req["title"])} · {e(req["level"])}　{status}</small>'
+            out+='</section>'
+    else:
+        focus=journal.focus(root,bank,history)
+        panel=verification_panel(root,book,bank,history,focus,token)
+        return page(dashboard(book,bank,latest,due,todo,history,focus,panel,root))
+    for k in order:
+        t,q=bank[k]
+        state=reason(latest[k]['payload']) if k in latest else '未练习'
+        out+=f'<article class="item"><div><small>{badge(q)}　{e(t["title"])}</small><a href="/study?q={k}{suffix}">{e(q["stem"])}</a></div><span class="tag" data-result="{latest[k]["payload"]["result"] if k in latest else "new"}">{state}</span></article>'
+    if wiki:return page(out+'</div></div>',wiki=True)
+    return page(out if order else out+('<section>当前没有需要重练的题。</section>' if review else '<section>这一组还没有题目。可请 Agent 根据课程资料补充。</section>'))
+
+
+
+
+
+def verification_panel(root,book,bank,history,focus,token):
+    if not focus:return ''
+    names={t['id']:t['title'] for t in book['topics']}
+    waiting={r['topic'] for r in study.requests_for_agent(root) if r['level']=='验证' and r['status']=='pending'}
+    states=adaptive.profiles(bank,history)
+    attempted={r['question'] for r in history}
+    labels={'turn':'答疑','note':'批注','pin':'截图','attempt':'作答'}
+    cards=[]
+    for topic,item in sorted(focus.items(),key=lambda pair:-pair[1]['time']):
+        if topic not in names:continue
+        event=item['event'].split('-')
+        href='/study?topic='+topic
+        if item['kind'] in ('pin','turn'):
+            href='/journal?id='+event[1]+('#turn-'+event[2] if len(event)>2 else '')
+        elif item['kind']=='attempt':href='/study?result='+event[1]
+        else:href+='#notes'
+        state=states.get(topic,{})
+        count=state.get('independent',0)
+        text=f'近期独立答对 {count} 题' if state else '暂无独立作答记录'
+        card=f'<article class="verify-card"><div><small><a href="{href}">回看{labels[item["kind"]]} ↗</a>　·　{e(text)}</small><h2>{e(names[topic])}</h2><p>{e(item["direction"])}</p></div>'
+        available=[k for k,(t,q) in bank.items() if t['id']==topic and k not in attempted]
+        ready=next((k for k in available if bank[k][1].get('verification_event')==item['event']+'@'+item['revision']),None)
+        if not ready:
+            ready=next((k for k,(t,q) in bank.items() if t['id']==topic and q.get('verification_event')==item['event']+'@'+item['revision']),None)
+        actions=''
+        if ready or available:actions+=f'<a class="mini" href="/study?q={ready or available[0]}&amp;scope={topic}">{"做验证题" if ready else "先练一道新题"}</a>'
+        if topic in waiting:actions+='<a href="/study?bank=ai">等待 Agent 出题</a>'
+        elif not ready:
+            actions+='<form method="post" action="/generate">'+field('token',token)+field('id',secrets.token_hex(16))+field('topic',topic)+field('level','验证')+'<button>请 Agent 出验证题</button></form>'
+        cards.append(card+'<div class="verify-actions">'+actions+'</div></article>')
+    if not cards:return ''
+    tail=f'<details><summary>其余 {len(cards)-2} 个知识点</summary>'+''.join(cards[2:])+'</details>' if len(cards)>2 else ''
+    return '<div class="verification"><h2>值得再练</h2>'+''.join(cards[:2])+tail+'</div>'
