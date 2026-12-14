@@ -15,11 +15,11 @@ description: 整理大学期末复习资料，建立有出处的知识页与原�
 
 ## 首次整理
 
-1. 运行 `python -X utf8 scripts/exam.py plan --raw "RAW"` 查看文件类型。需要组件时运行 `python -X utf8 scripts/exam.py serve --raw "RAW"`，打开返回网址的 /import 页面按需安装。运行 `python -X utf8 scripts/exam.py ingest --raw "RAW"`。读取 OUT/manifest.json，出错文件留待重试。
+1. 运行 `python -X utf8 scripts/exam.py plan --raw "RAW"` 查看文件类型。需要组件时运行 `python -X utf8 scripts/exam.py serve --raw "RAW" --port 0`，打开返回网址的 /import 页面按需安装。运行 `python -X utf8 scripts/exam.py ingest --raw "RAW"`。读取 OUT/manifest.json，出错文件留待重试。
 2. 用 `python -X utf8 scripts/exam.py read --raw "RAW" --source "相对文件名" --number 1` 读取内容，按需要改编号。图表查看 preview。选定知识点并核对资料。
 3. 用 `python -X utf8 scripts/agent.py prepare --out "OUT" --source "相对文件名" --page 1` 创建一份草稿。先读 references/wiki.md 和 references/questions.md。按知识点核对多份资料，填写正文和可用的配套题。默认将 question 置为 null，批量填写 questions。先保留原题，再按覆盖缺口补充改编或生成题。没有可靠答案的原题保留题干并标记 pending。仅发布知识点时 questions 留空。
 4. 对试卷或习题册，另用 `python -X utf8 scripts/agent.py paper --out "OUT" --source "相对文件名"`，按原卷顺序填写返回的草稿，分批检查题号和跨页题。Wiki 和试卷草稿都通过 `python -X utf8 scripts/agent.py commit --out "OUT" --file "草稿路径"` 提交。核对 added 与 pending，缺失的知识点按第 3 步补建后重新关联。仅更新本次涉及的草稿。不要整本覆盖 course.json。
-5. 运行 `python -X utf8 scripts/exam.py serve --raw "RAW"`，打开返回网址的 /study。预览期间保持服务运行。
+5. 运行 `python -X utf8 scripts/exam.py serve --raw "RAW" --port 0`，打开返回网址的 /study。预览期间保持服务运行。
 
 ## 已有课程与陪练
 
