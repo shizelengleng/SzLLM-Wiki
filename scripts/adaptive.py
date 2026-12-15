@@ -1,5 +1,6 @@
 """Rebuild topic evidence from versioned attempts, without storing a second profile."""
 from datetime import date, timedelta
+from records import effective_payload
 
 INTERVALS=(1,3,7,14,30)
 
@@ -14,17 +15,18 @@ def outcome(p):
 def profiles(bank,history):
     groups={}
     for row in history:
-        key=row['question'];p=row['payload']
+        key=row['question'];p=effective_payload(row)
         if key not in bank or 'parent' in p:continue
-        groups.setdefault(bank[key][0]['id'],[]).append((key,outcome(p)))
+        latest = groups.setdefault(bank[key][0]['id'], {})
+        latest.pop(key, None)
+        latest[key] = outcome(p)
     result={}
-    for topic,rows in groups.items():
-        recent=rows[-8:]
-        latest=dict(recent)
-        solid=sum(v=='独立答对' for v in latest.values())
-        gaps=sum(v not in ('独立答对','待复核') for v in latest.values())
+    for topic,latest in groups.items():
+        recent=list(latest.values())[-8:]
+        solid=sum(v=='独立答对' for v in recent)
+        gaps=sum(v not in ('独立答对','待复核') for v in recent)
         strategy='巩固' if gaps else '迁移' if solid>=2 else '探索'
-        result[topic]=dict(strategy=strategy,distinct=len(latest),independent=solid,gaps=gaps,recent=[v for _,v in recent])
+        result[topic]=dict(strategy=strategy,distinct=len(recent),independent=solid,gaps=gaps,recent=recent)
     return result
 
 
@@ -32,7 +34,7 @@ def schedule(bank,history):
     """Replay chronological attempts. Early successes never postpone a review."""
     plan={}
     for row in history:
-        key=row['question'];p=row['payload']
+        key=row['question'];p=effective_payload(row)
         if key not in bank or 'parent' in p or p['result']=='review' or 'created' not in row:continue
         day=date.fromtimestamp(row['created'])
         if outcome(p)!='独立答对':
@@ -52,7 +54,7 @@ def recommend(bank,history,order,current=None,*,today=None,plan=None,include_pen
     if plan is None:plan=schedule(bank,history)
     states=profiles(bank,history)
     attempts=[r for r in history if r['question'] in bank and 'parent' not in r['payload']]
-    seen={r['question']:(i,outcome(r['payload'])) for i,r in enumerate(attempts)}
+    seen={r['question']:(i,outcome(effective_payload(r))) for i,r in enumerate(attempts)}
     def eligible(k):
         if k==current:return False
         if k not in seen:return True

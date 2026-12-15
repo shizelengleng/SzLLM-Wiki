@@ -4,6 +4,24 @@ from html import escape as e
 import records, study
 
 
+def duplicate_originals(book):
+    """Report same-page candidates without changing questions or attempt keys."""
+    seen = {}
+    for topic in book['topics']:
+        for q in topic['questions']:
+            if q['origin'] != '原题':
+                continue
+            stem = re.sub(r'\s+', ' ', q['stem']).strip()
+            if set(q.get('options', [])) == {'正确', '错误'}:
+                stem = re.sub(r'^[（(] *[）)] *| *[（(] *[）)]$', '', stem)
+            key = (q.get('source',topic.get('source')), q.get('sha256',topic.get('sha256')),
+                   q['page'], stem, tuple(q.get('options', [])))
+            if key in seen:
+                yield f'疑似重复原题 · {key[0]} 第 {key[2]} 页 · {seen[key]} / {q["id"]}'
+            else:
+                seen[key] = q['id']
+
+
 def digest(*parts):
     return hashlib.sha256(study.encode(parts).encode()).hexdigest()[:20]
 
@@ -71,7 +89,7 @@ def merge(book,d,manifest,default_topic=None):
             basis=raw['basis'];ref=raw.get('basis_source',source)
             version=raw.get('basis_sha256',sha if ref==source else None)
             check_page(manifest,ref,version,basis)
-            q={k:raw[k] for k in ('stem','answer','aliases','integer','parent','hint','explain','probe','angle') if k in raw}
+            q={k:raw[k] for k in ('stem','answer','aliases','integer','parent','hint','explain','probe','angle','parts') if k in raw}
             q.update(id='q-'+digest(pid,number),origin=origin,page=page,options=opts,multi=bool(opts and len(q['answer'])>1),basis=basis,source=source,sha256=sha,basis_source=ref,basis_sha256=version,topics=extra)
             row['question']=q['id']
             if prior and prior.get('question'):
@@ -94,20 +112,40 @@ def listing(book,manifest,bank,selected='',pending=False):
     indexes=book.get('papers',{})
     out='<h1>'+('待核对题目' if pending else '试卷与附题')+'</h1>'
     out+='<nav class="topics"><a href="/study?papers=all">全部试卷与附题</a><a href="/study?papers=pending">待核对</a></nav>'
+    # Put source papers before generated supplements, keeping chapter order.
+    groups={}
     for pid,index in indexes.items():
         if selected and selected!=pid:continue
         entries=[r for r in index['entries'] if not pending or 'pending' in r]
         if not entries:continue
-        out+=f'<section><h2>{e(index["title"])}</h2><small>{e(index["source"])} · {len(entries)} 题</small>'
-        i=next((i for i,r in enumerate(manifest) if r.get('source')==index['source'] and r.get('sha256')==index['sha256']),None)
-        for row in entries:
-            score='' if row['score'] is None else f' · {row["score"]} 分'
-            link=f'<a href="/read/{i}?n={row["page"]}">原卷第 {row["page"]} 页 ↗</a>' if i is not None else '资料已变更'
-            out+=f'<article><small>{e(row["number"])}{score}　{link}</small>'
-            key=keys.get(row.get('question'))
-            if key:out+=f'<a href="/study?q={key}">{e(row["stem"])} →</a>'
-            else:out+='<p>'+e(row['stem'])+'</p><small>'+e('　'.join(row['options']))+'</small><b>'+e(row.get('pending','待核对'))+'</b>'
-            out+='</article>'
+        supplement=all(row.get('origin')=='AI生成' for row in entries)
+        groups.setdefault((supplement,index['source']),[]).append((index,entries))
+    if groups:
+        out+='<style>.paper-group{overflow-wrap:anywhere}.paper-group summary{cursor:pointer;padding:14px 4px;line-height:1.6;font-weight:600}.paper-group details+details{border-top:1px solid #87979c40}.paper-group summary small{font-weight:400;margin-left:1em}.paper-group summary:hover{text-decoration:underline}.paper-group article a{white-space:pre-wrap}</style>'
+    for supplement,source in sorted(groups,key=lambda k:k[0]):
+        papers=groups[supplement,source]
+        total=sum(len(rows) for _,rows in papers)
+        label='AI 附题' if supplement else '资料题集'
+        out+=f'<section class="paper-group"><small>{label} · {len(papers)} 组 · {total} 题</small><h2>{e(source)}</h2>'
+        for index,entries in papers:
+            expanded=' open' if pending or selected or len(indexes)==1 else ''
+            out+=f'<details{expanded}><summary>{e(index["title"])}<small>{len(entries)} 题</small></summary>'
+            out+=_paper_rows(index,entries,manifest,keys)
+            out+='</details>'
         out+='</section>'
-    if '<section>' not in out:out+='<section>'+('没有待核对的题目。' if pending else '还没有按试卷导入的记录。已有题目可在专项练习中查看。')+'</section>'
+    if not groups:out+='<section>'+('没有待核对的题目。' if pending else '还没有按试卷导入的记录。已有题目可在专项练习中查看。')+'</section>'
+    return out
+
+
+def _paper_rows(index,entries,manifest,keys):
+    out=''
+    i=next((i for i,r in enumerate(manifest) if r.get('source')==index['source'] and r.get('sha256')==index['sha256']),None)
+    for row in entries:
+        score='' if row['score'] is None else f' · {row["score"]} 分'
+        link=f'<a href="/read/{i}?n={row["page"]}">原卷第 {row["page"]} 页 ↗</a>' if i is not None else '资料已变更'
+        out+=f'<article><small>{e(row["number"])}{score}　{link}</small>'
+        key=keys.get(row.get('question'))
+        if key:out+=f'<a href="/study?q={key}">{e(row["stem"])} →</a>'
+        else:out+='<p>'+e(row['stem'])+'</p><small>'+e('　'.join(row['options']))+'</small><b>'+e(row.get('pending','待核对'))+'</b>'
+        out+='</article>'
     return out

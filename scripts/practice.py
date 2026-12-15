@@ -2,6 +2,7 @@ from html import escape as e
 from urllib.parse import parse_qs
 import secrets
 import study, views
+from records import effective_payload
 
 import knowledge, adaptive, journal, workbench
 from paper import dashboard,icon,badge,reason,source
@@ -13,6 +14,14 @@ def field(name,value):
 
 def result_label(p):
     return {'correct':'答对了','wrong':'再想一想','review':'需要复核'}[p['result']]
+
+
+def written_response(q):
+    """Choose the editor only. Keep question identity and grading unchanged."""
+    if q.get('options') or q.get('parts') or q.get('integer'):
+        return False
+    return (len(q['answer'][0]) >= 40 or '\n' in q['answer'][0]
+            or q['stem'].startswith(('名词解释','判断并说明理由','简述','试述','论述','证明')))
 
 
 def practice(root,params,token):
@@ -30,6 +39,7 @@ def practice(root,params,token):
     history=[r for r in study.history(root) if r['question'] in bank]
     chat=[r for r in history if "parent" in r["payload"]]
     history=[r for r in history if "parent" not in r["payload"]]
+    history=[dict(r,payload=effective_payload(r)) for r in history]
     latest={r['question']:r for r in history}
     def passed(r):
         p=r['payload']
@@ -77,20 +87,31 @@ def practice(root,params,token):
     if get('result'):
         r=next(x for x in history if x['id']==get('result'))
         k=r['question'];t,q=bank[k];p=r['payload']
-        out=f'<section data-completed="{r["id"]}"><small>{e(t["title"])}</small><h2>{e(q["stem"])}</h2><p>你的答案　{e("、".join(p["answer"]))}</p>'
+        out=f'<section data-completed="{r["id"]}"><small>{e(t["title"])}</small><h2>{e(q["stem"])}</h2><small>你的答案</small><p class="response-text">{e("、".join(p["answer"]))}</p>'
+        if p['note']:out+='<p>'+e(p['note'])+'</p>'
+        waiting='' if r['feedback'] else ' data-waiting'
+        out+=f'<div aria-live="polite" id="msg-{r["id"]}"{waiting}>'
         if p['result']=='wrong':
             out+=f'<a class="verdict" data-result="wrong" href="/study?q={k}{suffix}">{icon("retry")} {result_label(p)}</a>'
         else:
             out+=f'<b class="verdict" data-result="{p["result"]}">{result_label(p)}</b>'
 
-        if p['note']:out+='<p>'+e(p['note'])+'</p>'
-        waiting='' if r['feedback'] else ' data-waiting'
-        out+=f'<div aria-live="polite" id="msg-{r["id"]}"{waiting}>'
         if r['feedback']:
+            if 'verdict' in r:
+                out+='<small>整题已由宿主 Agent 复核。下方小问保留提交时的自动判分。</small>' if p.get('steps') else '<small>本题已由宿主 Agent 复核。</small>'
             out+=f'<div class="call"><small>{e(r["provider"])} 讲评</small><p>{e(r["feedback"])}</p></div>'
         else:
             out+=f'<p>{e(q["probe"] if p["result"]=="correct" else q["hint"])}</p><small>作答已保存。等待 Agent 讲评，稍后可从作答记录查看。<a href="/study?result={r["id"]}{suffix}">刷新讲评</a></small>'
-        out+=f'</div><details><summary>核对答案与依据</summary><p>{e("、".join(q["answer"]))}　{ref(t,q["basis"],q.get("basis_source"))}</p><p>{e(q["explain"])}</p></details></section>'
+        if p.get('steps'):
+            out += '<ol>'
+            for step in p['steps']:
+                out += f'<li><strong>{e(step["prompt"])}</strong> · {result_label(step)}</li>'
+            out += '</ol>'
+            out += '<details><summary>逐问参考答案</summary><ol>'
+            for step in p['steps']:
+                out += f'<li><strong>{e(step["prompt"])}</strong><p>{e(step["standard"])}</p></li>'
+            out += '</ol></details>'
+        out+=f'</div><details><summary>核对答案与依据</summary><p class="response-text">{e("、".join(q["answer"]))}</p><small>答案依据　{ref(t,q["basis"],q.get("basis_source"))}</small><p>{e(q["explain"])}</p></details></section>'
         out+='<section><h2>接着聊这一步</h2>'
         for msg in chat:
             if msg['payload']['parent']==r['id']:
@@ -116,6 +137,9 @@ def practice(root,params,token):
     if get('q'):
         k=get('q');t,q=bank[k];opts=q.get('options',[])
         kind='多选' if q.get('multi') else ('单选' if opts else '填空')
+        if written_response(q):kind='书面作答'
+        if q.get('parts'):
+            kind=f'综合题 · {len(q["parts"])} 小问'
         typ='checkbox' if q.get('multi') else 'radio'
         pos=sum(x in latest for x in order) if not review else len(order)
         label='已练' if not review else '待重练'
@@ -123,7 +147,17 @@ def practice(root,params,token):
         out+=field('token',token)+field('id',secrets.token_hex(16))+field('key',k)+filters()
         for index,opt in enumerate(opts):
             out+=f'<label><input type="{typ}" name="answer" value="{e(opt)}"><span class="letter">{chr(65+index)}</span><span>{e(opt)}</span></label>'
-        if not opts:out+='<input type="text" name="answer" placeholder="填写答案" required maxlength="300">'
+        if q.get('parts'):
+            for index, part in enumerate(q['parts'], 1):
+                out += (f'<p><label for="part-{index}">{e(part["prompt"])}</label><br>'
+                        f'<textarea id="part-{index}" name="answer" rows="3" '
+                        'required maxlength="1500"></textarea></p>')
+        elif written_response(q):
+            out+=('<textarea class="written-response" name="answer" aria-label="你的答案" '
+                  'rows="7" required maxlength="4000" aria-describedby="writing-tip" '
+                  'placeholder="写下答案，可以分行列出推导过程。"></textarea>'
+                  '<small id="writing-tip">最多 4000 字 · 提交后可展开参考答案，逐步核对。</small>')
+        elif not opts:out+='<input type="text" name="answer" placeholder="填写答案" required maxlength="300">'
         out+=f'''<input type="hidden" name="assisted" value="0"><details id="hint"><summary>给我一点提示</summary><p>{e(q['hint'])}</p></details>
         <details><summary>补充我的思路，或告诉 Agent 卡在哪里</summary><textarea name="note" rows="3" maxlength="1000" placeholder="不记得术语也可以，按自己的理解写。"></textarea></details>
         <div class="send"><label class="unsure"><input type="checkbox" name="uncertain" value="1">这题没把握</label><button name="confidence" value="sure">提交答案 {icon("arrow")}</button></div></form></section>'''
@@ -145,18 +179,34 @@ def practice(root,params,token):
             out+=f'<details class="study-slot" data-slot="{slot}" data-layout="{active}" data-question="{key}"><summary>{workbench.NAMES[slot]} <small></small></summary><button class="secondary" type="button">固定本题</button> <button class="secondary" type="button">放弃草稿</button><div class="slot-content"></div></details>'
         suffix='&amp;scope='+t['id']
     elif review:
-        fixed=[k for k in latest if k not in due and any(r['question']==k and r['payload']['result']=='wrong' for r in history)]
+        wrong={r['question']:r for r in history if r['payload']['result']=='wrong'}
+        fixed=[k for k in latest if k not in due and k in wrong]
         corrected=get('tab')=='fixed'
         if corrected:
-            order=fixed;suffix=''
+            order=[k for k in fixed if not scope or bank[k][0]['id']==scope or scope in bank[k][1].get('topics',[])]
+            suffix='&amp;scope='+scope if scope else ''
         out=f'''<h1>错题回顾</h1><div class="reviewtabs"><a aria-current="{str(not corrected).lower()}" href="/study?mode=review">待重练 {len(due)}</a><a aria-current="{str(corrected).lower()}" href="/study?mode=review&amp;tab=fixed">已订正 {len(fixed)}</a></div>'''
+        pool=fixed if corrected else due
+        related={tid for key in pool for tid in [bank[key][0]['id'],*bank[key][1].get('topics',[])]}
+        if pool:
+            options=''.join(f'<option value="{t["id"]}"{" selected" if scope==t["id"] else ""}>{e(t["title"])}</option>'
+                            for t in book['topics'] if t['id'] in related or t['id']==scope)
+            out+=('<form class="review-filter" action="/study">'+field('mode','review')
+                  +(field('tab','fixed') if corrected else '')+
+                  '<select name="scope" aria-label="按知识点筛选"><option value="">全部知识点</option>'
+                  +options+f'</select><button>筛选</button><small>{len(order)} 题</small></form>')
         for key in order:
             topic,q=bank[key];row=latest[key];payload=row['payload']
-            last_wrong=next((r for r in reversed(history) if r['question']==key and r['payload']['result']=='wrong'),None)
+            last_wrong=wrong.get(key)
             detail='上次错答　'+e('、'.join(last_wrong['payload']['answer'])) if last_wrong else '上次作答　'+e('、'.join(payload['answer']))
             if corrected: detail+='<span class="rectified">订正后　'+e('、'.join(payload['answer']))+'</span>'
-            out+=f'''<article class="correction"><div><small>{e(topic['title'])} · {badge(q)}　{reason(payload)}</small><h2>{e(q['stem'])}</h2><p>{detail}</p><a href="/study?result={row['id']}">查看讲评</a></div><a class="mini" href="/study?q={key}{suffix}">再练一次</a></article>'''
-        if not order:
+            tid=topic['id']
+            out+=f'''<article class="correction"><div><small>{e(topic['title'])} · {badge(q)}　{reason(payload)}</small><h2>{e(q['stem'])}</h2>
+            <details class="review-detail"{" open" if corrected else ""}><summary>{"对照两次答案" if corrected else "查看上次作答"}</summary><p class="response-text">{detail}</p></details>
+            <nav class="review-links"><a href="/study?result={row['id']}">查看讲评</a><a href="/study?topic={tid}">回看 Wiki</a><a href="/study?topic={tid}&amp;view=graph&amp;range=local#graph-relations">相关概念</a>{ref(topic,q['page'],q.get('source'))}</nav></div><a class="mini" href="/study?q={key}{suffix}">再练一次</a></article>'''
+        if not order and pool:
+            out+='<p>这个知识点下没有符合条件的题目。选择全部知识点即可查看本组题目。</p>'
+        elif not order:
             out+='<section class="calm">'+('已订正的题目会留在这里。' if corrected else '暂时没有需要重练的题。答错、看过提示和没把握的题都会出现在这里。')+'<p><a href="/study">返回知识目录 →</a></p></section>'
         return page(out)
     elif category:

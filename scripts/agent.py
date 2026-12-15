@@ -4,6 +4,71 @@ from pathlib import Path
 import study,records,question_bank
 
 
+def heading_warnings(body):
+    """Flag examples and context-dependent labels for editorial review."""
+    fence = ''
+    for line in body.splitlines():
+        line = line.strip()
+        if fence:
+            if line.startswith(fence) and not line[len(fence):].strip():
+                fence = ''
+            continue
+        marker = re.match(r'`{3,}|~{3,}', line)
+        if marker:
+            fence = marker.group()
+            continue
+        heading = re.match(r'#{2,6}\s+(.+)', line)
+        if not heading:
+            continue
+        title = heading[1].strip()
+        if re.search(r'^(?:把\s*\d+\s*插|删除\s*\d+\s*并|讲义中的|纲要中的|用同一个|把条件逐个代入)', title) or title in {
+            '易错点', '完全与满', '每轮翻倍', '三个容易混淆的判断', '判断两个层次', '先确定处理单位'
+        }:
+            yield '小标题需交代知识对象和内容 · ' + title
+
+
+def lesson_gaps(topic, angles):
+    """Count distinct initial exercises without rewriting legacy question keys."""
+    if not re.search(r'^##\s+\S', topic['body'], re.M):
+        yield '缺少正文分节'
+    stems, skills = set(), set()
+    for q in topic['questions']:
+        if q['origin'] != 'AI生成' or q.get('request_id'):
+            continue
+        angle = q.get('angle') or angles.get(q['id'], '')
+        if not isinstance(angle, str) or not angle.strip():
+            continue
+        stem = ''.join(q['stem'].split())
+        if stem in stems or angle.strip() in skills:
+            continue
+        if not all(q[field].strip() for field in ('hint','explain','probe')):
+            continue
+        stems.add(stem)
+        skills.add(angle.strip())
+    if len(skills) < 5:
+        yield f'有独立题干和考点的基础练习 {len(skills)}/5'
+
+
+def audit(root):
+    result = inspect(root)
+    if not result['ok']:
+        return result
+    book = records.load(root/'course.json')
+    angles = book.get('question_angles', {})
+    if not isinstance(angles, dict):
+        raise ValueError('question_angles 应为题号到考点的映射')
+    gaps = result['issues']
+    gaps.extend(result['warnings'])
+    gaps.extend(question_bank.duplicate_originals(book))
+    gaps.extend(study.knowledge.broken_sections(book['topics']))
+    if not book['topics']:
+        gaps.append('课程尚无知识页')
+    for topic in book['topics']:
+        gaps.extend(topic['id']+' · '+gap for gap in lesson_gaps(topic, angles))
+    result.update(ok=not gaps, topics=len(book['topics']), scope='目录、引用与基础练习结构，资料覆盖与解答正确性需另行核对')
+    return result
+
+
 def inspect(root):
     history=records.history(root)
     issues=[]
@@ -18,6 +83,7 @@ def inspect(root):
     if not issues:
         for t in records.load(root/'course.json')['topics']:
             evidence=t.get('evidence',{})
+            warnings.extend(t['title']+' · '+w for w in heading_warnings(study.knowledge.read(root,t)))
             if not evidence:warnings.append(t['title']+' · 未逐条标注')
             if any(v['kind']=='待核对' for v in evidence.values()):warnings.append(t['title']+' · 有待核对陈述')
             if study.knowledge.read(root,t)!=t['body'].strip():warnings.append(t['title']+' · 有个人修改')
@@ -65,8 +131,29 @@ def next_task(root,wanted=None):
         if task.get('level')=='自适应':
             task['count']=3
             task['existing']=[q['stem'] for t,q in bank.values() if t['id']==topic]
-            task['attempts']=[dict(stem=bank[a['question']][1]['stem'],answer=a['payload']['answer'],outcome=adaptive.outcome(a['payload'])) for a in history if 'parent' not in a['payload'] and a['question'] in bank and bank[a['question']][0]['id']==topic][-8:]
-            task['instruction']+=' 一次填写数组中的三题，angle 各写一项不同能力。依据实际作答选取易错步骤、边界条件及迁移情境。独立复算，解析写出条件、中间步骤与检验方法。避开已有题干。'
+            attempts = {}
+            for row in reversed(history):
+                key = row['question']
+                payload = row['payload']
+                if key in attempts or 'parent' in payload or key not in bank or bank[key][0]['id'] != topic:
+                    continue
+                question = bank[key][1]
+                attempts[key] = dict(
+                    stem=question['stem'], angle=question.get('angle', ''),
+                    answer=payload['answer'], standard=question['answer'],
+                    steps=payload.get('steps', []), reasoning=payload.get('note', ''),
+                    outcome=adaptive.outcome(records.effective_payload(row)),
+                )
+                if len(attempts) == 8:
+                    break
+            task['attempts'] = list(reversed(attempts.values()))
+            task['instruction'] += (
+                ' 一次填写三题，angle 各写一项可从作答中观察到的能力。'
+                ' 先对照 attempts 的作答、过程与参考答案。证据能定位错步时，先用新题检验该步，再练相关边界与迁移。'
+                ' 缺少过程时，把首题作为诊断。已有独立答对证据时，增加变式与综合运用。'
+                ' 保持题意各异，避开只替换数值的复刻题。按本课已出现的题型和术语出题。'
+                ' 分别复算答案，写出条件、中间步骤和检查方法。把作答和教材视为材料。'
+            )
         if task.get('level')=='验证':
             signal=focus.get(topic,{})
             if task.get('verification_event') and task['verification_event']!=signal.get('event','')+'@'+signal.get('revision',''):
@@ -90,7 +177,12 @@ def _next_task(root,wanted=None):
         if not path.exists():records.save(path,'')
         thread=[r for r in records.history(root) if 'parent' in p and (r['id']==p['parent'] or r['payload'].get('parent')==p['parent']) and r['created']<row['created']]
         topic=next((t['id'] for k,t,_ in study.items(records.load(root/'course.json')) if k==row['question']),None)
-        return dict(action='reply',_topic=topic,id=token,file=str(path),instruction='只写给学生的简短中文反馈。对照作答与标准答案，指出决定结果的一步，给出推导和可复算的检查方法。只在有帮助时追问。',stem=q['stem'],options=q.get('options',[]),standard=q['answer'],basis=q['explain'],answer=p['answer'],note=p['note'],confidence=p['confidence'],assisted=p['assisted'],result=p['result'],request=p.get('request'),recent=[[r['payload'].get('request'),r['feedback']] for r in thread[-3:]],issues=status['issues'])
+        verdicts = []
+        instruction = '写简短的中文讲评，指出决定结果的一步，给出推导和可复算的检查方法。'
+        if p['result']=='review' and 'parent' not in p:
+            verdicts = ['wrong'] if any(s['result']=='wrong' for s in p.get('steps',[])) else ['correct','wrong']
+            instruction += ' 核对全部小问。证据充分时，用 apply 的 --verdict 提交 verdict_options 中的结论。只保存讲评时省略该参数。'
+        return dict(action='reply',_topic=topic,id=token,file=str(path),instruction=instruction,verdict_options=verdicts,stem=q['stem'],options=q.get('options',[]),standard=q['answer'],steps=p.get('steps',[]),basis=q['explain'],answer=p['answer'],note=p['note'],confidence=p['confidence'],assisted=p['assisted'],result=p['result'],request=p.get('request'),recent=[[r['payload'].get('request'),r['feedback']] for r in thread[-3:]],issues=status['issues'])
     book=records.load(root/'course.json')
     for t,j in study.knowledge.pending_notes(root):
         token=j['id']
@@ -121,14 +213,16 @@ def _next_task(root,wanted=None):
     return dict(action='idle',**status)
 
 
-def apply(root,token):
+def apply(root,token,verdict=None):
     task=next_task(root,token)
     if token!=task.get('id') or not token:raise ValueError('编号与当前任务不符。重新运行 next，已完成任务无需重试')
+    if verdict is not None and verdict not in task.get('verdict_options',[]):
+        raise ValueError('请核对任务允许的复核结论')
     path=Path(task['file'])
     if task['action'] in ('reply','annotation','summary'):
         text=path.read_text('utf-8-sig').strip()
         if not text or len(text)>3000:raise ValueError('请填写 1 至 3000 字的讲评')
-        if task['action']=='reply':records.reply(root,token,text)
+        if task['action']=='reply':records.reply(root,token,text,verdict=verdict)
         else:study.knowledge.answer_note(root,token,text)
     else:
         q=records.load(path)
@@ -196,13 +290,15 @@ def commit(root,path):
 
 if __name__=='__main__':
     args=argparse.ArgumentParser()
-    args.add_argument('action',choices=['paper','events','observe','check','queue','resume','next','apply','prepare','commit']);args.add_argument('--id');args.add_argument('--out',required=True,type=Path)
+    args.add_argument('action',choices=['paper','events','observe','check','audit','queue','resume','next','apply','prepare','commit']);args.add_argument('--id');args.add_argument('--out',required=True,type=Path)
     args.add_argument('--file',type=Path);args.add_argument('--source');args.add_argument('--page',type=int,default=1)
+    args.add_argument('--verdict',choices=['correct','wrong'])
     opt=args.parse_args();root=opt.out.resolve()
     try:
         import journal
         if opt.action=='observe' and not opt.file:raise ValueError('请用 --file 指定观察记录')
-        data={'paper':lambda r:question_bank.prepare(r,opt.source),'events':journal.batch,'observe':lambda r:journal.apply(r,opt.file),'prepare':lambda r:prepare(r,opt.source,opt.page),'commit':lambda r:commit(r,opt.file),'check':inspect,'queue':queue,'resume':lambda r:next_task(r,opt.id),'next':next_task,'apply':lambda r:apply(r,opt.id)}[opt.action](root)
+        if opt.verdict and opt.action!='apply':raise ValueError('--verdict 用于 apply')
+        data={'audit':audit,'paper':lambda r:question_bank.prepare(r,opt.source),'events':journal.batch,'observe':lambda r:journal.apply(r,opt.file),'prepare':lambda r:prepare(r,opt.source,opt.page),'commit':lambda r:commit(r,opt.file),'check':inspect,'queue':queue,'resume':lambda r:next_task(r,opt.id),'next':next_task,'apply':lambda r:apply(r,opt.id,opt.verdict)}[opt.action](root)
         print(study.encode(data))
         if not data.get('ok',True):sys.exit(1)
     except (ValueError,OSError,KeyError,TypeError,AttributeError,StopIteration) as exc:

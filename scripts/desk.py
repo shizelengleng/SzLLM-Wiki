@@ -28,7 +28,7 @@ def do_import(server):
 
 
 class Catalogue(BaseHTTPRequestHandler):
-    def reply(self, body, mime='text/plain'):
+    def reply(self, body, mime='text/plain', attachment=None):
         if mime=='text/html' and self.server.workspace:
             link=f'<a class="subject-link" href="/subjects">{escape(self.server.raw.parent.name)} ▾</a>'
             body=body.replace('</a><nav>','</a>'+link+'<nav>',1)
@@ -42,6 +42,8 @@ class Catalogue(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header('Content-Type', mime if mime.startswith('image/') else mime+'; charset=utf-8')
         self.send_header('Content-Length',str(len(data)))
+        if attachment:
+            self.send_header('Content-Disposition', f'attachment; filename="{attachment}"')
         self.send_header('Cache-Control','no-store')
         self.send_header('Content-Security-Policy',"default-src 'none'; img-src 'self'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'")
         self.end_headers()
@@ -66,6 +68,21 @@ class Catalogue(BaseHTTPRequestHandler):
             image=journal.image(root,thread) if thread else None
             if image:return self.reply(image.read_bytes(),'image/png')
             return self.send_error(404)
+        if path.path=='/chapter.md':
+            import knowledge
+            root = self.server.manifest.parent
+            topic = parse_qs(path.query).get('topic', [''])[0]
+            try:
+                book = study.load(root / 'course.json')
+                study.validate(book, study.load(self.server.manifest))
+                chapter = knowledge.chapter_markdown(root, book, topic)
+            except (OSError, ValueError, KeyError):
+                return self.send_error(404)
+            return self.reply(chapter, 'text/markdown', 'chapter.md')
+        if path.path=='/term-preview.js':
+            return self.reply(Path(__file__).with_name('term-preview.js').read_text('utf8'),'text/javascript')
+        if path.path=='/position.js':
+            return self.reply(Path(__file__).with_name('position.js').read_text('utf8'),'text/javascript')
         if path.path=='/capture.js':
             return self.reply(Path(__file__).with_name('capture.js').read_text('utf-8-sig'),'text/javascript')
         if path.path=='/study.js':
@@ -112,14 +129,14 @@ class Catalogue(BaseHTTPRequestHandler):
 
             try:
                 n=int(parse_qs(path.query).get('n',['1'])[0])
-                return self.reply(views.reader(manifest.parent,json.loads(data),int(key),n,self.server.raw,'physical' in parse_qs(path.query)),'text/html')
+                return self.reply(views.reader(manifest.parent,json.loads(data),int(key),n,self.server.raw,'physical' in parse_qs(path.query),parse_qs(path.query),self.server.formkey),'text/html')
             except (ValueError,KeyError,OSError,StopIteration):
                 pass
         self.send_error(404)
 
     def do_POST(self):
         key=self.path.split('/')[-1]
-        if self.path=='/conversation':
+        if self.path in ('/conversation','/position','/study-copy','/margins'):
             import conversations
             host=f'127.0.0.1:{self.server.server_port}'
             size=self.headers.get('Content-Length','')
@@ -129,7 +146,17 @@ class Catalogue(BaseHTTPRequestHandler):
             try:
                 data=json.loads(self.rfile.read(int(size)))
                 if not isinstance(data,dict):raise ValueError('请求格式错误')
-                result=conversations.request(self.server.manifest.parent,data)
+                if self.path=='/margins':
+                    import folio
+                    result=folio.margins(self.server.manifest.parent,data)
+                elif self.path=='/study-copy':
+                    import folio
+                    result=folio.study_copy(self.server.manifest.parent,data)
+                elif self.path=='/position':
+                    import folio
+                    result=folio.remember(self.server.manifest.parent,data)
+                else:
+                    result=conversations.request(self.server.manifest.parent,data)
             except (ValueError,OSError,KeyError) as exc:
                 result=dict(error=str(exc) if isinstance(exc,ValueError) else '无法读取对话，请刷新列表')
             return self.reply(json.dumps(result,ensure_ascii=False),'application/json')
@@ -218,8 +245,8 @@ class Catalogue(BaseHTTPRequestHandler):
             return
         if self.path!='/stop' or self.headers.get('X-Desk')!=self.server.key:
             return self.send_error(403)
-        self.server.done=True
-        self.reply('stopped')
+        try:self.reply('stopped')
+        finally:self.server.done=True
 
 
 def request(state, stop=False):
@@ -227,7 +254,7 @@ def request(state, stop=False):
     try:
         info=json.loads(state.read_text('utf8'))
         port=int(info['port'])
-        conn=HTTPConnection('127.0.0.1',port,timeout=1)
+        conn=HTTPConnection('127.0.0.1',port,timeout=3 if stop else 1)
         if stop:
             conn.request('POST','/stop',headers={'X-Desk':info['key']})
         else:

@@ -42,6 +42,16 @@ def validate(book, records):
                 check(type(q.get(flag,False)) is bool,flag+' 需要 true 或 false')
             if q.get('integer'):check(not q.get('options') and re.fullmatch(r'[+-]?[0-9]{1,30}',q['answer'][0]),'integer 需要整数填空答案')
             if q.get('multi'):check(bool(q.get('options')) and len(q['answer'])>1,'多选题需要选项和多个答案')
+            if 'parts' in q:
+                parts = q['parts']
+                check(not q.get('options') and not q.get('multi') and not q.get('integer'),
+                      '复合题的小问独立定义')
+                check(isinstance(parts, list) and 2 <= len(parts) <= 8, '复合题需要 2 至 8 个小问')
+                for part in parts:
+                    strings(part, 'prompt standard')
+                    check(part.get('grading') in ('integer', 'agent'), '小问评分方式无效')
+                    if part['grading'] == 'integer':
+                        check(re.fullmatch(r'[+-]?[0-9]{1,30}', part['standard']), '小问需要整数答案')
             identify(q)
             check(q['origin'] in ('原题','改编','AI生成'),'题源无效')
             if q.get('parent'):
@@ -103,7 +113,11 @@ def _publish(root,book):
                 raise ValueError('草稿会覆盖试卷记录，请重新读取当前课程后再合并')
     for t in book['topics']:
         prev=old.get(t['id'],{})
-        t['version_body']=prev.get('version_body',prev.get('body',t['body']))
+        # Keep imported question identities even when the destination is new.
+        version=prev.get('version_body',prev.get('body',t.get('version_body',t['body'])))
+        if not isinstance(version,str) or not version.strip():
+            raise ValueError('题目版本正文无效')
+        t['version_body']=version
     active={k for k,_,_ in items(book)}
     removed={k for k,_,_ in items(previous_book)}-active
     if removed:
@@ -142,6 +156,23 @@ def submit(root,key,token,values,confidence,note,assisted):
     _,t,q=item
     opts=q.get('options',[])
     values=[v.strip() for v in values if v.strip()]
+    if q.get('parts'):
+        parts = q['parts']
+        if len(values) != len(parts) or any(len(value) > 1500 for value in values):
+            raise ValueError('请填写全部小问，每问最多 1500 字')
+        steps = []
+        for part, value in zip(parts, values):
+            status = 'review'
+            if part['grading'] == 'integer' and re.fullmatch(r'[+-]?[0-9]{1,30}', value):
+                status = 'correct' if int(value) == int(part['standard']) else 'wrong'
+            steps.append(dict(prompt=part['prompt'], answer=value, standard=part['standard'], result=status))
+        states = {step['result'] for step in steps}
+        result = 'review' if 'review' in states else 'wrong' if 'wrong' in states else 'correct'
+        payload = dict(topic=t['title'], body=t['body'], source=t['source'], question=q,
+                       answer=values, steps=steps, result=result, confidence=confidence,
+                       note=note[:1000], assisted=assisted)
+        store.append(root, token, key, payload)
+        return token
     if not values or (not q.get('multi') and len(values)!=1) or (opts and not set(values)<=set(opts)):
         raise ValueError('请先填写答案或选择提示')
     if opts:
@@ -297,9 +328,11 @@ if __name__=='__main__':
     parser.add_argument('--out',type=Path,required=True)
     parser.add_argument('--file',type=Path)
     parser.add_argument('--id')
+    parser.add_argument('--verdict',choices=['correct','wrong'])
     parser.add_argument('--wait',type=int,default=0)
     parser.add_argument('--confirm-send',action='store_true')
     args=parser.parse_args()
+    if args.verdict and args.action!='reply':parser.error('--verdict 用于 reply')
     root=args.out.resolve()
     if args.action=='requests': print(encode([r for r in requests_for_agent(root) if r['status']=='pending']))
     if args.action=='add-question': add_question(root,args.id,load(args.file))
@@ -311,7 +344,7 @@ if __name__=='__main__':
         print('OK')
     if args.action=='pending': print(encode(pending(root,args.wait)))
     if args.action=='history': print(encode(history(root)))
-    if args.action=='reply': reply(root,args.id,args.file.read_text('utf-8-sig') if args.file else sys.stdin.read())
+    if args.action=='reply': reply(root,args.id,args.file.read_text('utf-8-sig') if args.file else sys.stdin.read(),verdict=args.verdict)
     if args.action=='fallback':
         if not args.confirm_send: parser.error('requires --confirm-send')
         fallback(root,args.id)

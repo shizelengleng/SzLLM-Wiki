@@ -1,5 +1,11 @@
 # 写一篇可以核对的课程 Wiki
 
+## 教材审稿
+
+1. 隐去正文，按顺序读出标题。读者应能据此找到概念、操作或命题。用“单链表的插入操作与指针赋值顺序”替换“把 15 插在 10 与 20 之间”。数字留在例题里。保留“0–1 背包”等正式术语。用“顺序表的位序与数组下标”替换“两个容易混淆的量”。不要给每个自然段加标题。
+2. 换一组数据检验讲解。操作类小节交代初始状态、一般规则、规则成立的原因，再用一例展示状态变化，回到边界与代价。定义类说明必要条件和相邻概念的区别。证明类写清前提和中间推理。选择适合本节的图、表或代码，解释其与正文的对应关系。
+3. 从一道真实题的小问反查正文。若只找到同名术语，读者仍无法从中得到解题依据，补写缺少的推导或前置小节。每节核对来源位置，区分归纳与自拟例子。每条资料目录项记录落点、未覆盖原因或同源关系。不得用引用次数代替内容覆盖。
+
 ## 按知识层次组织正文
 
 先用一小段讲清概念、适用条件和边界。随后根据学科和材料选择合适的层次，用能概括内容的小标题展开，不必凑齐所有栏目。
@@ -60,3 +66,27 @@ prepare 生成的 JSON 只填当前知识点。保留 source、sha256、page 作
 在知识页草稿中填写 `card`。`rule` 是带条件的核心结论，`cue` 给一个可先自行尝试的小问题，`check` 展示一步核对过程。图示优先标明操作前后与变量变化，保留可供引用的证据编号。
 
 整课发布时可以在 `paths` 数组中加入多节点学习路径。每条路径用 `title` 写任务名，`nodes` 按学习顺序填写知识点 ID，`steps` 逐段解释联系，数量比节点少一项。`example` 写一个贯穿路径的例子。比如从二叉树层序访问引出队列，再延伸到图的广度优先遍历，说明为何要在入队时标记顶点。保留现有的 `links` 供索引跳转。
+
+## 页内目录与跨页阅读
+
+参考 [Diátaxis 的解释型文档指南](https://diataxis.fr/explanation/) 与 [MediaWiki 的链接和锚点教程](https://www.mediawiki.org/wiki/Help:Links#Anchors)。先界定本页要讲的关系，再通过同一实例改变一个条件，说明哪些结论随之改变。补充推导放在相关术语第一次出现的位置，已在其他页面展开的内容直接链接到对应小节。
+
+用二、三级 Markdown 标题生成折叠目录。打开目标页，复制目录中的 #sec- 片段，以 [术语](topic-id.md#sec-目标标题) 的形式在正文中引用。不要猜测带标点或同名标题生成的片段。修改标题后从引用页实测落点。按知识联系选链接，避免每个名词都加链接。
+
+
+## 资料核对记录
+
+每次转换后运行下列命令。OUT 指本学科 converted 文件夹。首次同步返回尚未确认的偏好，向学生展示真实章节后再保存选择。以下参数仅为示例。
+
+```sh
+python scripts/wiki_plan.py sync --out OUT
+python scripts/wiki_plan.py sync --out OUT --granularity 细致 --scope 区分考试与拓展 --depth 教材
+python scripts/wiki_plan.py record --out OUT --source 讲义.pdf --sha256 HASH --location 第1节 --status 待核对
+python scripts/wiki_plan.py record --out OUT --source 讲义.pdf --sha256 HASH --location 第1节 --status 已核对 --topics array list
+python scripts/wiki_plan.py confirm --out OUT --source 讲义.pdf --sha256 HASH --locations 第1节 第2节
+python scripts/wiki_plan.py report --out OUT
+```
+
+HASH 取自 manifest.json 对应来源。逐节登记，示例中的第2节也应先登记。对照原件目录、正文、附录和习题独立列出全部位置再确认，禁止直接照抄登记表或用“全书”占位。无目录的文档按连续页段核查。图表和扫描页需查看原页。登记同源或跳过时用 --reason 写明对应位置或具体理由。更换版本后查阅 history，按新版重核。修改正文后复核 report 指出的关联条目。
+
+report 非零退出时列出缺口。返回成功只说明登记与签收一致，仍需 Agent 抽查内容准确性。另运行 agent.py audit 检查课程结构和题库。两项结果分开报告。

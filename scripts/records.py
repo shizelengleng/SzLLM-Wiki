@@ -95,6 +95,8 @@ def rows(root,kind):
                 if p['result'] not in ('correct','wrong','review') or not isinstance(p['question']['stem'],str):raise ValueError('题目或结果无效')
                 if not all(isinstance(x,str) for x in (p['note'],p['confidence'],p['question']['origin'],p.get('request',''))):raise ValueError('作答格式错误')
                 if 'assisted' not in p:raise ValueError('缺少提示状态')
+                if 'verdict' in r:
+                    check_verdict(p,r['verdict'])
             elif r['status'] not in ('pending','published') or not all(isinstance(r[k],str) for k in ('topic','title','level','sha256')):
                 raise ValueError('任务格式错误')
             valid.append(r)
@@ -108,7 +110,19 @@ def history(root):
     return sorted(rows(root,'attempts')[0],key=lambda r:r['created'])
 
 
-def reply(root,token,text,provider='Agent'):
+def check_verdict(payload, verdict):
+    if verdict not in ('correct','wrong') or payload['result']!='review' or 'parent' in payload:
+        raise ValueError('复核结论只适用于尚无判分的原始作答')
+    if verdict=='correct' and any(step['result']=='wrong' for step in payload.get('steps',[])):
+        raise ValueError('已有小问判错，整题不能判为答对')
+
+
+def effective_payload(row):
+    payload = row['payload']
+    return dict(payload,result=row['verdict']) if 'verdict' in row else payload
+
+
+def reply(root,token,text,provider='Agent',*,verdict=None):
     if not text.strip():raise ValueError('讲评为空')
     migrate(root)
     with writing(root):
@@ -116,5 +130,8 @@ def reply(root,token,text,provider='Agent'):
         if not path.exists():raise ValueError('任务不存在')
         r=load(path)
         if r['feedback'] is not None:raise ValueError('任务已处理')
+        if verdict is not None:
+            check_verdict(r['payload'],verdict)
+            r['verdict']=verdict
         r.update(feedback=text.strip(),provider=provider)
         write(path,r)

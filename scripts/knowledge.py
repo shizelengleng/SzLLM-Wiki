@@ -1,7 +1,7 @@
 """Evidence, editable Markdown and personal notes. No model calls."""
 import hashlib, re, time, secrets, json
 from pathlib import Path
-from html import escape as e
+from html import escape as e, unescape
 from urllib.parse import urlencode
 import records as db
 
@@ -166,6 +166,63 @@ def mutate(root,get):
         return '/study?topic='+t['id']+'#'+('notes' if op not in ('edit','restore') else 'content')
 
 
+def loop_colors(html):
+    """Keep loop variables and their trace columns visually linked."""
+    def paint(match):
+        start,code,end=match.groups()
+        if not re.search(r'\bfor\s*\(int\s+i\b',code):
+            return match[0]
+        def token(m):
+            word=m[0]
+            if word not in ('i','j','count','for','int'):
+                return word
+            kind='keyword' if word in ('for','int') else word
+            return f'<span class="loop-{kind}">{word}</span>'
+        code=re.sub(r"""//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b(?:i|j|count|for|int)\b""",token,code,flags=re.S)
+        return start+code+end
+    html=re.sub(r'(<pre><code class="language-c">)([^<]*)(</code></pre>)',paint,html)
+    return re.sub(r'<table>(?=\s*<thead>\s*<tr>\s*<th>外层 i</th>\s*<th>内层 j 的取值</th>\s*<th>本轮次数</th>\s*<th>累计次数</th>)',
+                  '<table class="loop-trace">',html)
+
+
+def outline(html):
+    entries = []
+    counts = {}
+    def section(match):
+        level, content = match.groups()
+        title = unescape(re.sub('<[^>]+>', '', content)).strip()
+        if not title:
+            return match[0]
+        slug = re.sub(r'[^\w]+', '-', title).strip('-') or 'section'
+        key = 'sec-' + slug
+        counts[key] = counts.get(key, 0) + 1
+        anchor = key if counts[key] == 1 else f'{key}--{counts[key]}'
+        entries.append(f'<a class="toc-level-{level}" href="#{anchor}">{e(title)}</a>')
+        return f'<h{level} id="{anchor}" tabindex="-1">{content}</h{level}>'
+    body = re.sub(r'<h([23])>(.*?)</h\1>', section, html, flags=re.S)
+    toc = ''
+    if len(entries) >= 2:
+        toc = (f'<details class="lesson-toc"><summary>本页目录 · {len(entries)} 节</summary>'
+               '<nav aria-label="本页目录">' + ''.join(entries) + '</nav></details>')
+    # Only a compact opening glossary gets aligned labels.
+    if re.match(r'^<ul>\s*(?:<li><strong>[^<>]{1,4}</strong>[^\n]*?</li>\s*){2,6}</ul>',body):
+        body=body.replace('<ul>', '<ul class="term-lines">',1)
+    body=re.sub(r'<p class="paragraph"><em>(例　[^<>]{1,32})</em></p>',
+                r'<p class="paragraph example-lead"><em>\1</em></p>',body)
+    body=re.sub(r'<p class="paragraph">(?=《[^<>\n]{1,60}》\s*§)', '<p class="paragraph lesson-source">', body)
+    return toc + '<div id="content">' + body + '</div>'
+
+
+def broken_sections(topics):
+    from urllib.parse import unquote
+    pages = {t['id']: outline(render(t['body'], {})) for t in topics}
+    anchors = {key: set(re.findall(r'id="(sec-[^"]+)"', html)) for key,html in pages.items()}
+    for key,html in pages.items():
+        for dest,slug in re.findall(r'href="/study\?topic=([a-z0-9-]+)#(sec-[^"]+)"', html):
+            if unquote(slug) not in anchors.get(dest, set()):
+                yield f'{key} · 小节不存在 {dest}#{unquote(slug)}'
+
+
 def render(text,links):
     from paper import wiki_block
     try:import mistune
@@ -179,7 +236,10 @@ def render(text,links):
             return '<p class="paragraph">'+text+'</p>'
         def image(self,text,url,title=None):return text
         def link(self,text,url,title=None):
-            if re.fullmatch(r'(?:topics/)?[a-z][a-z0-9-]*\.md',url):return f'<a href="/study?topic={Path(url).stem}">{text}</a>'
+            target, _, fragment = url.partition('#')
+            if re.fullmatch(r'(?:topics/)?[a-z][a-z0-9-]*\.md',target) and (not fragment or re.fullmatch(r'sec-[\w%-]+',fragment)):
+                suffix = '#' + fragment if fragment else ''
+                return f'<a href="/study?topic={Path(target).stem}{suffix}">{text}</a>'
             if url.startswith(('https://','http://','#')):return super().link(text,url,title)
             return text
     md=mistune.create_markdown(renderer=Renderer(escape=True),plugins=['table','math','strikethrough','task_lists','footnotes'])
@@ -221,18 +281,179 @@ def tools(root,t,text,token):
     return out+'</details>'
 
 
+def chapter_markdown(root, book, topic_id):
+    selected = next((t for t in book['topics'] if t['id'] == topic_id), None)
+    if selected is None:
+        raise ValueError('章节不存在')
+    chapter = selected.get('chapter') or book['title']
+    lines = [f'# {chapter}']
+    for topic in book['topics']:
+        if (topic.get('chapter') or book['title']) != chapter:
+            continue
+        lines.extend([f'## {topic["title"]}', CITE.sub(lambda m: f'〔{m[1]}〕', read(root, topic))])
+        for key, row in topic.get('evidence', {}).items():
+            refs = '、'.join(f'{ref["source"]} · {ref["page"]}' for ref in row['refs'])
+            lines.append(f'- 〔{key}〕{refs}')
+    return '\n\n'.join(lines) + '\n'
+
+
+# Legacy cards have only rule/cue/check. Match explicit wording and keep
+# ambiguous summaries in the general layout.
+CARD_LABELS = {'formula': '公式', 'process': '过程', 'compare': '辨析', 'boundary': '边界'}
+FORMULA = re.compile(r'(?<![<>=])=(?!=)|\\(?:frac|sum|bmod)\b|[∑×÷]|模\s*\d|(?:\bmod\b|%)|(?:等于|为)\s*\d+\s*倍')
+PROCEDURE = re.compile(r'[，,；;。]\s*(?=(?:然后|接着|最后|再|后弹))')
+COMPARISON = re.compile(r'(?:\b[A-Z]{2,}\b.+[，；]\s*\b[A-Z]{2,}\b|描述.+[，；].+决定|'
+                        r'给.+[，；].+决定|[，；]\s*(?:而|相比之下)|.+[，；].+是.+[，；].+是)')
+
+
+def card_rule(rule, kind=None):
+    steps = PROCEDURE.split(rule)
+    if not isinstance(kind, str) or kind not in CARD_LABELS:
+        if FORMULA.search(rule):
+            kind = 'formula'
+        elif re.search(r'时.{0,32}(?:失败|才)|只约束|才符合|删除位置.+插入位置', rule):
+            kind = 'boundary'
+        elif len(steps) > 1:
+            kind = 'process'
+        elif COMPARISON.search(rule):
+            kind = 'compare'
+        else:
+            kind = 'general'
+
+    label = CARD_LABELS.get(kind)
+    heading = f'<span class="recap-label">{label}</span>' if label else ''
+    if kind == 'formula' and '$' in rule:
+        content = render(rule, {})
+    elif kind == 'process':
+        content = '<ol>' + ''.join(f'<li>{e(step)}</li>' for step in steps) + '</ol>'
+    elif kind == 'compare':
+        parts = re.split(r'[，；。]\s*(?=.)', rule)
+        content = '<ul>' + ''.join(f'<li>{e(part)}</li>' for part in parts) + '</ul>'
+    else:
+        content = f'<p>{e(rule)}</p>'
+    return f'<div class="recap-rule recap-{kind}">{heading}{content}</div>'
+
+
+def quick_view(root, book, anchor):
+    chapters = {}
+    for topic in book['topics']:
+        chapters.setdefault(topic.get('chapter') or book['title'], []).append(topic)
+
+    out = ['<h1>考前速查</h1>']
+    out.append('<details class="recap-jump"><summary>按章节跳转</summary><nav class="topics" aria-label="速查章节">')
+    for chapter, members in chapters.items():
+        first = members[0]
+        out.append(f'<a href="#quick-{first["id"]}">{e(chapter)}</a>')
+    out.append('</nav></details>')
+
+    for chapter, members in chapters.items():
+        out.append(f'<h2 id="quick-{members[0]["id"]}" tabindex="-1">{e(chapter)}</h2><div class="recaps">')
+        for topic in members:
+            text = read(root, topic)
+            published = text == topic['body'].strip()
+            card = topic.get('card', {}) if published else {}
+            paragraph = next((line for line in text.split('\n\n') if not line.startswith('#')), text)
+            summary = (topic.get('summary') if published else '') or paragraph[:150]
+            rule = CITE.sub('', card.get('rule') or summary)
+            topic_id = topic['id']
+            out.append(f'<article class="recap" id="recap-{topic_id}"><h3>{anchor(topic)}</h3>')
+            out.append(card_rule(rule, card.get('kind')))
+            if card:
+                out.append(f'<details><summary>{e(card["cue"])}</summary><p>{e(card["check"])}</p></details>')
+            title = e(topic['title'])
+            out.append(f'<a class="recap-practice" href="/study?bank=ai&amp;scope={topic_id}" '
+                       f'aria-label="练习 · {title}">练习 <span aria-hidden="true">↗</span></a></article>')
+        out.append('</div>')
+    return ''.join(out)
+
+
+def graph_view(book, current, anchor, local):
+    topics = book['topics']
+    key = current['id']
+    lookup = {topic['id']: topic for topic in topics}
+    paths = [path for path in book.get('paths', []) if not local or key in path['nodes']]
+    out = ['<h1>知识图谱</h1>',
+           '<nav class="topics graph-scope" aria-label="图谱范围">',
+           f'<a aria-current="{str(not local).lower()}" href="/study?topic={key}&amp;view=graph">全课程</a>',
+           f'<a aria-current="{str(local).lower()}" href="/study?topic={key}&amp;view=graph&amp;range=local">与本节有关</a>',
+           '<a href="#graph-relations">跳到知识点关系 ↓</a></nav>']
+    if local:
+        out.append(f'<p class="graph-current">当前知识点 {anchor(current)}　<a href="/study?mode=review&amp;scope={key}">本节重练</a></p>')
+    if paths:
+        out.append('<h2>学习路径</h2>')
+    for path in paths:
+        start, *rest = path['nodes']
+        out.append(f'<article class="pathway"><h3>{e(path["title"])}</h3><ol class="flow" role="list">')
+        out.append(f'<li>{anchor(lookup[start])}</li>')
+        for relation, target in zip(path['steps'], rest):
+            out.append(f'<li><span class="flow-relation"><span aria-hidden="true"></span>{e(relation)}</span>'
+                       f'{anchor(lookup[target])}</li>')
+        out.append(f'</ol><p>{e(path["example"])}</p></article>')
+
+    out.append('<h2 id="graph-relations" tabindex="-1">知识点关系</h2>')
+    rows = []
+    for topic in topics:
+        edges = [(relation, lookup[target]) for target, relation in topic.get('links', {}).items()
+                 if not local or topic == current or target == key]
+        if not edges:
+            continue
+        rows.append(f'<li class="maprow"><h3>{anchor(topic)}</h3><ul>')
+        for relation, target in edges:
+            preview=''
+            if local:
+                neighbor=target if topic==current else topic
+                if neighbor.get('summary'):
+                    preview=(f'<details class="relation-preview"><summary>回顾{e(neighbor["title"])}</summary>'
+                             f'<p>{e(neighbor["summary"])}</p></details>')
+            rows.append(f'<li><span class="map-relation">{e(relation)} <span aria-hidden="true">→</span></span>'
+                        f'{anchor(target)}{preview}</li>')
+        rows.append('</ul></li>')
+    if rows:
+        out.extend(['<ul class="map-list">', *rows, '</ul>'])
+    else:
+        out.append('<p>当前范围暂无知识点关系。</p>')
+    return ''.join(out)
+
+
+def term_previews(html,topics):
+    catalog={t['id']:t for t in topics}
+    seen=set()
+    def preview(match):
+        topic=catalog.get(match[2])
+        if not topic or match[2] in seen or not topic.get('summary'):return match[0]
+        seen.add(match[2])
+        return (match[0]+f'<button class="term-peek" type="button" aria-haspopup="dialog" '
+                f'aria-label="预览{e(topic["title"])}" data-name="{e(topic["title"])}" '
+                f'data-summary="{e(topic["summary"])}" data-source="{e(topic.get("source",""))}">'
+                '<svg aria-hidden="true" width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="3" width="16" height="14" rx="3"/><path d="M7 3v14m3-9h5m-5 4h3"/></svg></button>')
+    html=re.sub(r'<a href="(/study\?topic=([a-z0-9-]+)(?:#[^"]*)?)">[^<]+</a>',preview,html)
+    if not seen:return html
+    return html+'''<dialog class="term-sheet" aria-labelledby="term-title">
+    <form method="dialog"><button aria-label="关闭预览">×</button></form>
+    <small>知识点速览</small><a id="term-title"></a><p></p><footer></footer>
+    <a class="term-open">阅读对应小节 →</a></dialog>
+    <script src="/term-preview.js"></script>'''
+
+
 def wiki(root,book,t,manifest,order,latest,token,get):
-    topics=book['topics'];idx=topics.index(t);lookup={x['id']:x for x in topics}
+    topics=book['topics'];idx=topics.index(t)
     def anchor(x,label=None):return f'<a href="/study?topic={x["id"]}" aria-current="{str(x==t).lower()}">{e(label or x["title"])}</a>'
     query=get('find').strip();view=get('view')
-    out=f'''<div class="reading"><aside><form class="search"><input type="hidden" name="wiki" value="1"><input type="search" name="find" aria-label="搜索 Wiki" placeholder="搜索 Wiki" value="{e(query)}"><button>查找</button></form>'''
+    overview = not query and view in ('quick', 'graph')
+    layout = 'reading wiki-overview' if overview else 'reading'
+    out = f'<div class="{layout}"><aside aria-label="知识点目录">'
+    if overview:
+        out += '<details class="wiki-directory"><summary>搜索与知识点目录</summary><div>'
+    out += f"""<form class="search"><input type="hidden" name="wiki" value="1"><input type="search" name="find" aria-label="搜索 Wiki" placeholder="搜索 Wiki" value="{e(query)}"><button>查找</button></form>"""
     last=None
     for x in topics:
         chapter=x.get('chapter') or book['title']
         if last!=chapter:out+=f'<small>{e(chapter)}</small>';last=chapter
         out+=anchor(x)
-    out+='</aside><div class="prose"><nav class="topics">'
-    for key,label in [('','章节阅读'),('graph','知识图谱'),('quick','考前速查')]:
+    if overview:
+        out += '</div></details>'
+    out += '</aside><div class="prose"><nav class="topics" aria-label="Wiki 视图">'
+    for key,label in [('','知识点'),('chapter','整章阅读'),('graph','知识图谱'),('quick','考前速查')]:
         out+=f'<a aria-current="{str(key==view and not query).lower()}" href="/study?topic={t["id"]}&amp;view={key}">{label}</a>'
     out+=f'<a href="/journal?topic={t["id"]}">相关答疑</a></nav>'
     if query:
@@ -242,37 +463,28 @@ def wiki(root,book,t,manifest,order,latest,token,get):
             if pos>=0 or query.lower() in x['title'].lower():
                 hits.append('<article><div>'+anchor(x)+'<small>'+e(body[max(0,pos-28):max(0,pos)+90])+'</small></div></article>')
         return out+f'<h2>找到 {len(hits)} 个知识点</h2>'+''.join(hits),True
-    if view=='quick':
-        last=None
-        out+='<h1>考前速查</h1>'
-        for n,x in enumerate(topics):
-            chapter=x.get('chapter') or book['title']
-            if chapter!=last:
-                if last is not None:out+='</div>'
-                out+='<h2 class="unit">'+e(chapter)+'</h2><div class="recaps">';last=chapter
-            text=read(root,x)
-            card=x.get('card',{}) if text==x['body'].strip() else {}
-            line=card.get('rule') or CITE.sub('',next((v for v in text.split('\n\n') if not v.startswith('#')),text)[:150])
-            out+=f'<div class="recap"><small>{n+1:02d}　{anchor(x)}</small><strong>{e(line)}</strong>'
-            if card:out+=f'<details><summary>{e(card["cue"])}</summary><p>{e(card["check"])}</p></details>'
-            out+=f'<a href="/study?bank=ai&amp;scope={x["id"]}">练习 ↗</a></div>'
-        return out+'</div>',True
-    if view=='graph':
-        local=get('range')=='local'
-        out+='<h1>知识图谱</h1>'
-        out+=f'<nav class="topics"><a aria-current="{str(not local).lower()}" href="/study?topic={t["id"]}&amp;view=graph">全课程</a><a aria-current="{str(local).lower()}" href="/study?topic={t["id"]}&amp;view=graph&amp;range=local">与本节有关</a></nav>'
-        for path in book.get('paths',[]):
-            if local and t['id'] not in path['nodes']:continue
-            out+='<div class="pathway"><strong>'+e(path['title'])+'</strong><div class="flow">'
-            for i,key in enumerate(path['nodes']):
-                if i:out+='<small>'+e(path['steps'][i-1])+' →</small>'
-                out+=anchor(lookup[key])
-            out+='</div><p>'+e(path['example'])+'</p></div>'
-        out+='<h2>知识点索引</h2>'
-        for x in topics:
-            edges=[(r,lookup[k]) for k,r in x.get('links',{}).items() if not local or x==t or k==t['id']]
-            if edges:out+='<div class="maprow">'+anchor(x)+'<div>'+''.join('<div><small>'+e(r)+' → </small>'+anchor(y)+'</div>' for r,y in edges)+'</div></div>'
+    if view == 'chapter':
+        chapter = t.get('chapter') or book['title']
+        members = [x for x in topics if (x.get('chapter') or book['title']) == chapter]
+        out += f'<h1>{e(chapter)}</h1><nav class="topics" aria-label="本章目录">'
+        out += ''.join(f'<a href="#section-{x["id"]}">{e(x["title"])}</a>' for x in members)
+        out += '</nav>'
+        out += f'<a href="/chapter.md?topic={t["id"]}">下载本章 Markdown</a>'
+        for x in members:
+            key = x['id']
+            out += f'<section class="chapter-section" id="section-{key}"><h2>{e(x["title"])}</h2>'
+            source_links = {ref: f'<a class="cite" href="/study?topic={key}#ref-{ref}"><sup>{i}</sup></a>'
+                            for i, ref in enumerate(x.get('evidence', {}), 1)}
+            out += render(read(root,x),source_links)
+            out += anchor(x,'打开知识点与资料依据')
+            if any(q['origin'] == '原题' for q in x['questions']):
+                out += f' · <a href="/study?bank=original&amp;scope={key}">本节原题</a>'
+            out += '</section>'
         return out,True
+    if view == 'quick':
+        return out + quick_view(root, book, anchor), True
+    if view == 'graph':
+        return out + graph_view(book, t, anchor, get('range') == 'local'), True
     text=read(root,t);personal=text!=t['body'].strip()
     marks={};evidence='';index={m['source']:i for i,m in enumerate(manifest)}
     for j,(key,row) in enumerate(t.get('evidence',{}).items(),1):
@@ -285,7 +497,12 @@ def wiki(root,book,t,manifest,order,latest,token,get):
         evidence+='</div>'
     out+=f'<h1>{e(t["title"])}</h1>'
     if personal:out+='<small>个人修订版 · 原稿依据仅供对照，修订内容未经复核。</small>'
-    out+='<div id="content">'+render(text,marks)+'</div>'
+    lesson=outline(loop_colors(render(text,marks)))
+    if lesson.startswith('<details class="lesson-toc">'):
+        nav=lesson[lesson.index('<nav '):lesson.index('</nav>')+6]
+        rail='<div class="lesson-rail"><b>本页目录</b>'+nav+'</div>'
+        out=out.replace('</aside><div class="prose">','</aside>'+rail+'<div class="prose">',1)
+    out+=term_previews(lesson,topics)
     import workbench, figures
     if 'figures' in workbench.current(root):out+=figures.panel(root,t['id'])
     if personal and evidence:evidence='<small>下列出处对应发布稿，个人修改须重新核对。</small>'+evidence

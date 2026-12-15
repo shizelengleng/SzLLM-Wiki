@@ -131,7 +131,7 @@ def focus(root,bank,history):
     import adaptive
     solved={}
     for r in history:
-        if r['question'] in bank and 'parent' not in r['payload'] and adaptive.outcome(r['payload'])=='独立答对':
+        if r['question'] in bank and 'parent' not in r['payload'] and adaptive.outcome(records.effective_payload(r))=='独立答对':
             question=bank[r['question']][1]
             if question.get('level')!='验证':continue
             evidence=question.get('verification_event')

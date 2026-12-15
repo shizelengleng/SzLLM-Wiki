@@ -37,3 +37,6 @@ OCR 引擎不可用或调用失败的页标为 visual，转换副本为 pages.pd
 网页的「资料原题」只收录保留原设问、条件与选项语义的资料题，记录题目和答案页码。新编与改编归入「AI 生成」。确认条件、计算过程、答案唯一性与知识点后再发布。参考 `examples/stack-queue.json` 和 `产品与开发需求-v0.3.md`。
 
 学生请求出题或进入陪练时，检查 `python -X utf8 scripts/study.py requests --out <converted>`，陪练时也在等待讲评的间隙检查。按顺序读取对应知识页、已有练习和源页。生成一个独立的题目 JSON 对象，使用新的英文小写 id，origin 写作 AI生成。基础题考一个步骤，变式用 parent 关联同一知识点的原题并更改情境，提高题增加一步推理。若缺少原题以供关联，向学生说明需要原题或改选方向。用 `python -X utf8 scripts/study.py add-question --out <converted> --id <请求编号> --file <单题.json>` 发布该题。运行 lint 并核对该题。没有用户确认时不发送外部请求。
+# 主观题复核
+
+宿主 Agent 收到结果为 `review` 的原始作答后，对照题目条件、标准答案和全部小问。能确认整题结论时，在 `agent.py apply` 或 `study.py reply` 命令末尾加 `--verdict correct` 或 `--verdict wrong`。讲评与结论一起保存，作答记录、错题推荐和复习计划会读取复核结果。证据不足时省略该参数，作答继续显示待复核。已有自动判分的小问和原始作答保留供查看。

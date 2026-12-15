@@ -55,20 +55,54 @@ def home(records,root,query):
             detail='请在资料夹中打开原件'
             if query:detail+=f' · {len(matches[i])} 处匹配'
         else:
-            name=f'<a href="/read/{i}?n={matches[i][0]["number"] if query else 1}">{name}</a>'
+            from urllib.parse import quote
+            suffix='&amp;q='+quote(query)+'#passage' if query and ext in {'.txt','.md','.markdown'} else ''
+            name=f'<a href="/read/{i}?n={matches[i][0]["number"] if query else 1}{suffix}">{name}</a>'
             detail=f"{r['units']} 页" if ext=='.pdf' else '查看排版预览' if ext in office.FORMATS else '查看原件'
+            if not query:
+                from folio import resume
+                detail += resume(root,r,i)
             if query:
                 detail=''
                 for h in matches[i]:
                     snippet=escape(h['snippet']) if ext in {'.md','.txt','.markdown'} else ''
-                    detail+=f'<a class="hit" href="/read/{i}?n={h["number"]}">第 {h["number"]} {unit(h["kind"])}</a>{snippet} '
+                    detail+=f'<a class="hit" href="/read/{i}?n={h["number"]}{suffix}">第 {h["number"]} {unit(h["kind"])}</a>{snippet} '
         body+=f'<article>{chip}<div><b>{name}</b><small>{detail}</small></div></article>'
     return layout(body+'</div>')
 
 
-def reader(root,records,i,n,raw=None,physical=False):
+def document_pair(root, items, index):
+    """Resolve an explicitly registered PDF and its separate transcript."""
+    from records import load
+    try:
+        pairs = load(root / 'document-pairs.json')
+    except (OSError, ValueError):
+        return ''
+    if not isinstance(pairs, dict):
+        return ''
+    item = items[index]
+    source = item['source']
+    ext = Path(source).suffix.lower()
+    for number, candidate in enumerate(items):
+        target = candidate['source']
+        target_ext = Path(target).suffix.lower()
+        if not candidate.get('units') or candidate.get('error'):
+            continue
+        if ext == '.pdf' and pairs.get(source) == target and target_ext in TEXT_FORMATS:
+            return f'<a href="/read/{number}">关联文本</a>'
+        if ext in TEXT_FORMATS and target_ext == '.pdf' and pairs.get(target) == source:
+            return f'<a href="/read/{number}">关联原件</a>'
+    return ''
+
+
+TEXT_FORMATS = {'.txt', '.md', '.markdown'}
+
+
+def reader(root,records,i,n,raw=None,physical=False,params=None,token=""):
     if not 0<=i<len(records): raise ValueError
     r=records[i]
+    params = params or {}
+    text_mode = params.get('view') == ['text'] and Path(r['source']).suffix.lower() == '.pdf'
     count=r['units'];requested=n;extra='';note='';field=''
     from pages import IMAGES
     ext=Path(r['source']).suffix.lower()
@@ -80,16 +114,27 @@ def reader(root,records,i,n,raw=None,physical=False):
         extra='&amp;physical=1';field='<input type="hidden" name="physical" value="1">'
         note='<p>'+escape(message or 'Office 排版预览 · 字体和分页可能与原件有差异')+'</p>'
     if not 1<=n<=count:raise ValueError
-    if ext in IMAGES|office.FORMATS|{'.pdf'}:
+    if text_mode:
+        extra = '&amp;view=text'
+        field = '<input type="hidden" name="view" value="text">'
+    if not text_mode and ext in IMAGES|office.FORMATS|{'.pdf'}:
         preview=f'<img class="original" alt="原页暂不可用，请检查原件和环境设置" src="/preview/{i}?n={n}&amp;v={r["sha256"]}">'
-    elif ext in {'.txt','.md','.markdown'}:
+    elif text_mode or ext in TEXT_FORMATS:
         path=(root/r['folder']/'blocks.jsonl').resolve()
         if not path.is_relative_to(root.resolve()):raise ValueError
         with path.open(encoding='utf8') as f:
             row=next(row for j,row in enumerate(map(json.loads,f),1) if j==n)
-        preview='<pre>'+escape(row['text'])+'</pre>'
+        import folio
+        preview = folio.render(row['text'], n, params, text_mode=text_mode)
+        if text_mode and not row['text'].strip():
+            preview = '<p>本页暂无转换文本。</p>'
     else:
         return layout(f'<h1>{escape(r["source"])}</h1><p>此格式暂不支持原页预览。请在资料夹中打开原件。</p>')
+    if token and ext in {'.txt','.md','.markdown','.pdf'}:
+        preview = '''<details class="copyEditor"><summary>学习副本</summary><div><small>可修改当前文本单元，原件保持不变。</small>
+        <textarea aria-label="副本正文" disabled></textarea><button type="button" disabled>保存副本</button> <span role="status"></span></div></details>''' + preview
+    if token:
+        preview += f'<script defer src="/position.js" data-key="{token}" data-unit="{n}" data-document="{escape(r["sha256"])}" data-physical="{int(ext in office.FORMATS)}" data-text-view="{int(text_mode)}"></script>'
     related=[]
     if (root/'course.json').is_file():
         import study
@@ -106,7 +151,12 @@ def reader(root,records,i,n,raw=None,physical=False):
     prev=f'<a href="?n={n-1}{extra}">← 上一页</a>' if n>1 else ''
     nxt=f'<a href="?n={n+1}{extra}">下一页 →</a>' if n<count else ''
 
-    return layout(f'''<h1>{escape(r['source'])}</h1>{note}<nav class="pager">{prev}<form>{field}<input aria-label="页码" type="number" min="1" max="{count}" name="n" value="{n}"> / {count}　<button>跳转</button></form>{nxt}</nav>{back}{preview}''')
+    links = [document_pair(root, records, i)]
+    if ext == '.pdf':
+        links.append(f'<a href="?n={n}">查看原页</a>' if text_mode else
+                     f'<a href="?n={n}&amp;view=text">本页转换文本</a>')
+    toolbar = '<nav class="pager" aria-label="资料视图">' + ''.join(filter(None, links)) + '</nav>'
+    return layout(f'''<h1>{escape(r['source'])}</h1>{note}{toolbar}<nav class="pager">{prev}<form>{field}<input aria-label="页码" type="number" min="1" max="{count}" name="n" value="{n}"> / {count}　<button>跳转</button></form>{nxt}</nav>{back}{preview}''')
 
 
 def unit(kind):

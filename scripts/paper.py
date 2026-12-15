@@ -107,6 +107,8 @@ def dashboard(book,bank,latest,due,todo,history,focus=None,verification="",root=
 
 
 def wiki_block(text):
+    if text.startswith('### '):
+        return '<h3>'+e(text[4:])+'</h3>'
     if text.startswith('## '):
         return '<h2>'+e(text[3:])+'</h2>'
     if text.startswith('```') and text.endswith('```'):

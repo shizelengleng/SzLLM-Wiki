@@ -15,6 +15,10 @@ description: 整理大学期末复习资料，建立有出处的知识页与原�
 
 ## 首次整理
 
+入库后先盘点全部来源，再选题。逐份记录章节、小节、原题所需知识与对应 Wiki 节名，标出未读、未写、已核对及同源重复项。教师纲要标记考试范围和答题约定，教材、课件及原题都能新增专题。首次用真实一章预览精简、标准、细致三种目录，确认颗粒度、覆盖范围与讲解深度，记入学科 converted 目录的 wiki-plan.json，增量更新沿用。允许整章连读、按节定位、按独立能力出题。按 references/wiki.md 的「资料核对记录」执行 sync、record、confirm、report。未确认完整目录时保留缺口。
+
+按 references/wiki.md 的教材审稿要求复核。交付前运行 agent.py check 并单独通读目录，逐项处理标题提示。报告未覆盖资料和小节。检查通过仅说明结构可用。
+
 1. 运行 `python -X utf8 scripts/exam.py plan --raw "RAW"` 查看文件类型。需要组件时运行 `python -X utf8 scripts/exam.py serve --raw "RAW" --port 0`，打开返回网址的 /import 页面按需安装。运行 `python -X utf8 scripts/exam.py ingest --raw "RAW"`。读取 OUT/manifest.json，出错文件留待重试。
 2. 用 `python -X utf8 scripts/exam.py read --raw "RAW" --source "相对文件名" --number 1` 读取内容，按需要改编号。图表查看 preview。选定知识点并核对资料。
 3. 用 `python -X utf8 scripts/agent.py prepare --out "OUT" --source "相对文件名" --page 1` 创建一份草稿。先读 references/wiki.md 和 references/questions.md。按知识点核对多份资料，填写正文和可用的配套题。默认将 question 置为 null，批量填写 questions。先保留原题，再按覆盖缺口补充改编或生成题。没有可靠答案的原题保留题干并标记 pending。仅发布知识点时 questions 留空。
@@ -69,7 +73,13 @@ student_state.due_reviews 表示当前知识点到期的题数。按本机自然
 
 ## 教学页与分组测评
 
-新建完整知识页时，先从一个具体例子引入术语，再交代操作依据和适用条件。用图或状态表把过程与代码对应起来，带学生复算一遍，给出能说明边界的反例。按学科组织小标题，少用设问和套话。讲评从学生提交的那一步展开，保留中间结果与核对办法。速查卡与多知识点路径见 references/wiki.md。
+新建知识页前读 [教材式样章](examples/binary-bounds.md) 与 [审稿规则](references/wiki.md)。定义可直接从术语和必要条件写起，过程类可从具体任务引入。二级标题标明知识对象与性质或操作，三级标题说明特定条件、推导或分支。数字、人物、临时变量留在例题中，保留正式术语中的数字。目录单独读得懂，正文换一组数据仍能推算。讲评指出学生推理中第一个有证据的偏差，用中间结果帮助复核。
+
+### 完整构建验收
+
+分批入库用 check。整课交付另运行 `python -X utf8 scripts/agent.py audit --out "OUT"`。逐项查看 issues。每个独立测评页检查分节、来源和五道基础题。原题、改编题和自适应加练单列。旧题缺 angle 时可按题号在课程 question_angles 中补记，沿用已发布题目版本。
+
+再按资料小节逐条核对 Wiki 落点，注明跳过或同源的依据。单独读目录，换数据复算例题，遮住答案解题，再逐项检查干扰项。保留尚未覆盖的小节、待核对原题与资料冲突。只有逐项核对完才能报告全资料覆盖。样例取自已验证的完整专题，清除私人路径、作答和批注，模拟讲评明确标注。
 
 每个知识点至少准备五道不同角度的 AI 题，原题和改编题另计。资料不足时先补充可靠来源并报告缺口。新题填写 angle 说明考查点。每道题独立解答，选择题验证干扰项，填空核对单位和等价写法。保留已作答题目的编号与版本。
 

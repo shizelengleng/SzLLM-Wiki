@@ -13,6 +13,25 @@ class CourseTest(unittest.TestCase):
         study.save(self.root/'manifest.json',study.encode([dict(source=t['source'],sha256=t['sha256'],units=103)]))
         study.publish(self.root,self.book)
         self.keys=[k for k,t,q in study.items(self.book)]
+    def test_import_revised_topic_preserves_keys(self):
+        topic=self.book['topics'][0]
+        topic['body']+='\n\n补充说明'
+        with tempfile.TemporaryDirectory() as directory:
+            dest=Path(directory)
+            (dest/'manifest.json').write_bytes((self.root/'manifest.json').read_bytes())
+            study.publish(dest,self.book)
+            topic['version_body']='外部的错误版本'
+            study.publish(dest,self.book)
+            self.assertEqual(self.keys,[k for k,_,_ in study.items(study.load(dest/'course.json'))])
+
+    def test_written_response_editor(self):
+        q=dict(stem='说明算法',answer=['第一步\n第二步'])
+        self.assertTrue(practice.written_response(q))
+        self.assertTrue(practice.written_response(dict(q,answer=['甲'],stem='名词解释　栈')))
+        self.assertFalse(practice.written_response(dict(q,answer=['42'])))
+        self.assertFalse(practice.written_response(dict(q,parts=[{},{}])))
+        self.assertFalse(practice.written_response(dict(q,options=['甲','乙'])))
+
     def test_assessment_batch(self):
         import agent, records
         t=self.book['topics'][0]
@@ -26,11 +45,17 @@ class CourseTest(unittest.TestCase):
             study.submit(self.root,k,f'{i:032x}',['1'],'sure','',False)
         def request(ident):study.request_question(self.root,t['id'],'自适应',ident)
         with self.assertRaises(ValueError):request(token)
-        study.submit(self.root,keys[-1],'c'*32,['2'],'sure','',False)
+        study.submit(self.root,keys[-1],'c'*32,['2'],'sure','把下标当作长度',False)
         request(token);request('d'*32)
+        for i in range(8):
+            study.submit(self.root,keys[0],f'{100+i:032x}',['1'],'sure','',False)
         self.assertEqual(len(study.requests_for_agent(self.root)),1)
         task=agent.next_task(self.root)
         self.assertEqual(task['student_state']['strategy'],'巩固')
+        self.assertEqual(len(task['attempts']),5)
+        missed=next(attempt for attempt in task['attempts'] if attempt['stem']=='题目4')
+        self.assertEqual((missed['answer'],missed['standard'],missed['outcome']),(['2'],['1'],'答错'))
+        self.assertEqual(missed['reasoning'],'把下标当作长度')
         path=Path(task['file']);draft=records.load(path)
         for j,q in enumerate(draft):q.update(angle=str(j),stem=f'测评{j}',answer=['1'],hint='提示',probe='追问',explain='解析')
         draft[2]['angle']='0';records.write(path,draft)
@@ -40,6 +65,25 @@ class CourseTest(unittest.TestCase):
         self.assertEqual(agent.apply(self.root,token)['count'],3)
         self.assertEqual(len(study.requests_for_agent(self.root)[0]['questions']),3)
         with self.assertRaises(ValueError):request('d'*32)
+
+    def test_subjective_verdict_updates_review_plan(self):
+        import adaptive, agent, records
+        bank = {k:(t,q) for k,t,q in study.items(self.book)}
+        key = next(k for k,(_,q) in bank.items() if not q.get('options'))
+        for i, verdict in enumerate(('wrong','correct'),1):
+            token = f'{i:032x}'
+            study.submit(self.root,key,token,['先压栈再弹出'],'sure','',False)
+            task = agent.next_task(self.root,token)
+            self.assertIn(verdict, task['verdict_options'])
+            records.save(Path(task['file']), '核对入栈与出栈的先后顺序。')
+            agent.apply(self.root,token,verdict)
+            rows=study.history(self.root)
+            self.assertEqual(rows[-1]['payload']['result'],'review')
+            self.assertEqual(rows[-1]['verdict'],verdict)
+            html=practice.practice(self.root,{'result':[token]},'x')
+            self.assertIn(f'data-result="{verdict}"',html)
+            self.assertIn('已由宿主 Agent 复核',html)
+            self.assertEqual(key in adaptive.schedule(bank,rows),verdict=='correct')
 
     def test_retry_wrong_preserves_filters(self):
         key=self.keys[0]
@@ -103,3 +147,23 @@ class CourseTest(unittest.TestCase):
         self.assertIn('已发布',practice.practice(self.root,{'bank':['ai']},'x'))
         self.assertIn('独立答对',practice.practice(self.root,{'history':['1']},'x'))
         self.assertNotIn('new stem',practice.practice(self.root,{'bank':['original']},'x'))
+
+    def test_compound_results_keep_each_answer(self):
+        question = self.book['topics'][0]['questions'][0]
+        question.pop('options', None)
+        question.pop('multi', None)
+        question.pop('integer', None)
+        question['answer'] = ['1012']
+        question['parts'] = [
+            dict(prompt='写出推导', standard='1000 + 3 × 4', grading='agent'),
+            dict(prompt='填写地址', standard='1012', grading='integer'),
+        ]
+        study.publish(self.root, self.book)
+        key = next(key for key, _, _ in study.items(self.book))
+        token = 'b' * 32
+        with self.assertRaises(ValueError):
+            study.submit(self.root, key, token, [' ', '1016'], 'sure', '', False)
+        study.submit(self.root, key, token, ['1000 + 4 × 4', '1016'], 'sure', '', False)
+        payload = study.history(self.root)[0]['payload']
+        self.assertEqual(payload['result'], 'review')
+        self.assertEqual([step['result'] for step in payload['steps']], ['review', 'wrong'])
