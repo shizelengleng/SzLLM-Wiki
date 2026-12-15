@@ -1,8 +1,22 @@
+![SzLLM-Wiki · 你的学期，写成自己的手札](docs/showcase/cover.png)
+
 # <img src="connector/icon128.png" width="56" alt=""> SzLLM-Wiki
 
 SzLLM-Wiki 是面向大学生的轻量复习工作台。宿主 Agent 将课件、笔记和往年试卷整理成带出处的知识页和配套题库。读到疑惑处，你可以回看原页、截图提问，或就地做一道练习。课程和学习记录保存在本地，离开 Agent 后仍可阅读、答题和按计划复习。
 
-[使用说明](docs/guide.md) · [部署与环境](docs/deployment.md) · [技术文档](docs/architecture.md) · [Agent 入口](SKILL.md) · [MIT 许可证](LICENSE)
+[页面示例](docs/showcase.md) · [使用说明](docs/guide.md) · [部署与环境](docs/deployment.md) · [技术文档](docs/architecture.md) · [Agent 入口](SKILL.md) · [MIT 许可证](LICENSE)
+
+## 工作台预览
+
+下图来自 [v1.1.0-rc.1 候选版](https://github.com/shizelengleng/SzLLM-Wiki/releases/tag/v1.1.0-rc.1)。示例课程用一份 PDF 讲义、一份 Word 笔记和一份 PPTX 练习，演示同一知识点的多份资料如何汇入一页 Wiki。
+
+![二叉树的中序遍历知识页，左侧为知识点目录，右侧为页内导航](docs/showcase/wiki.png)
+
+**为什么先访问 G？** 把树形图贴到侧栏，翻页时仍能对照。需要外部答疑时，可自行选择把图片交给 DeepSeek 网页版。回复可以保存到本地，再关联到这节 Wiki。
+
+![本地工作台的分步图解与贴图答疑侧栏](docs/showcase/ask.png)
+
+[查看资料导入、动态图解、答疑记录和配套练习 →](docs/showcase.md)
 
 ## 一门课的复习流程
 
