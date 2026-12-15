@@ -415,13 +415,21 @@ def graph_view(book, current, anchor, local):
     return ''.join(out)
 
 
+def chapter_html(html,topics):
+    # Keep the sidebar and chapter navigation outside the preview scope.
+    before,sep,body=html.partition('<section class="chapter-section"')
+    if not sep:return html
+    return before+term_previews(sep+body,topics)
+
+
 def term_previews(html,topics):
     catalog={t['id']:t for t in topics}
     seen=set()
     def preview(match):
         topic=catalog.get(match[2])
-        if not topic or match[2] in seen or not topic.get('summary'):return match[0]
-        seen.add(match[2])
+        if match[0].endswith("打开知识点与资料依据</a>"):return match[0]
+        if not topic or match[1] in seen or not topic.get('summary'):return match[0]
+        seen.add(match[1])
         return (match[0]+f'<button class="term-peek" type="button" aria-haspopup="dialog" '
                 f'aria-label="预览{e(topic["title"])}" data-name="{e(topic["title"])}" '
                 f'data-summary="{e(topic["summary"])}" data-source="{e(topic.get("source",""))}">'
@@ -456,13 +464,11 @@ def wiki(root,book,t,manifest,order,latest,token,get):
     for key,label in [('','知识点'),('chapter','整章阅读'),('graph','知识图谱'),('quick','考前速查')]:
         out+=f'<a aria-current="{str(key==view and not query).lower()}" href="/study?topic={t["id"]}&amp;view={key}">{label}</a>'
     out+=f'<a href="/journal?topic={t["id"]}">相关答疑</a></nav>'
+    import workbench, reading
+    enabled = 'terms' in workbench.current(root)
+    terms = reading.glossary(root,topics)
     if query:
-        hits=[]
-        for x in topics:
-            body=read(root,x);pos=body.lower().find(query.lower())
-            if pos>=0 or query.lower() in x['title'].lower():
-                hits.append('<article><div>'+anchor(x)+'<small>'+e(body[max(0,pos-28):max(0,pos)+90])+'</small></div></article>')
-        return out+f'<h2>找到 {len(hits)} 个知识点</h2>'+''.join(hits),True
+        return out+reading.results(topics,lambda x:read(root,x),query),True
     if view == 'chapter':
         chapter = t.get('chapter') or book['title']
         members = [x for x in topics if (x.get('chapter') or book['title']) == chapter]
@@ -475,12 +481,12 @@ def wiki(root,book,t,manifest,order,latest,token,get):
             out += f'<section class="chapter-section" id="section-{key}"><h2>{e(x["title"])}</h2>'
             source_links = {ref: f'<a class="cite" href="/study?topic={key}#ref-{ref}"><sup>{i}</sup></a>'
                             for i, ref in enumerate(x.get('evidence', {}), 1)}
-            out += render(read(root,x),source_links)
+            out += reading.link_terms(render(read(root,x),source_links),terms,key)
             out += anchor(x,'打开知识点与资料依据')
             if any(q['origin'] == '原题' for q in x['questions']):
                 out += f' · <a href="/study?bank=original&amp;scope={key}">本节原题</a>'
             out += '</section>'
-        return out,True
+        return (chapter_html(out,topics) if enabled else out),True
     if view == 'quick':
         return out + quick_view(root, book, anchor), True
     if view == 'graph':
@@ -502,7 +508,8 @@ def wiki(root,book,t,manifest,order,latest,token,get):
         nav=lesson[lesson.index('<nav '):lesson.index('</nav>')+6]
         rail='<div class="lesson-rail"><b>本页目录</b>'+nav+'</div>'
         out=out.replace('</aside><div class="prose">','</aside>'+rail+'<div class="prose">',1)
-    out+=term_previews(lesson,topics)
+    lesson=reading.link_terms(lesson,terms,t["id"])
+    out+=term_previews(lesson,topics) if enabled else lesson
     import workbench, figures
     if 'figures' in workbench.current(root):out+=figures.panel(root,t['id'])
     if personal and evidence:evidence='<small>下列出处对应发布稿，个人修改须重新核对。</small>'+evidence

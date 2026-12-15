@@ -184,7 +184,7 @@ if (content && notebook) {
         const mark=document.createElement(block.dataset.style==='下划线'?'u':'mark');
         mark.dataset.noteId=form.elements.id.value; mark.tabIndex=0;
         mark.setAttribute('role','button'); mark.setAttribute('aria-haspopup','dialog'); mark.title='查看批注';
-        mark.onclick=e=>{e.stopPropagation();if(getSelection().isCollapsed) openNote(form,mark.getBoundingClientRect(),mark);};
+        mark.onclick=e=>{e.preventDefault();e.stopPropagation();if(getSelection().isCollapsed) openNote(form,mark.getBoundingClientRect(),mark);};
         mark.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.stopPropagation();e.preventDefault();openNote(form,mark.getBoundingClientRect(),mark);}};
         range.surroundContents(mark);
       }

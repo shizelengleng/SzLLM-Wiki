@@ -3,9 +3,9 @@ from html import escape as e
 import re
 import records
 
-NAMES={'directory':'知识目录','practice':'专项练习','verify':'值得再练','progress':'练习进度','capture':'贴图答疑','slot1':'随页练习一','figures':'分步图解','slot2':'随页练习二'}
+NAMES={'directory':'知识目录','practice':'专项练习','verify':'值得再练','progress':'练习进度','capture':'贴图答疑','slot1':'随页练习一','figures':'分步图解','terms':'名词预览','slot2':'随页练习二'}
 PRESETS={'daily':'日常学习','focus':'沉浸阅读','exam':'考前复习'}
-DEFAULTS={'daily':list(NAMES)[:-1],'focus':['directory','capture','figures'],'exam':['practice','directory','verify','progress','capture','figures','slot1','slot2']}
+DEFAULTS={'daily':list(NAMES)[:-1],'focus':['directory','capture','figures','terms'],'exam':['practice','directory','verify','progress','capture','figures','terms','slot1','slot2']}
 ROUTES={'wiki':'/study?wiki=1','journal':'/journal','history':'/study?history=1','review':'/study?mode=review','papers':'/study?papers=all','sources':'/'}
 
 
@@ -50,7 +50,7 @@ def panel(root,token,managed):
     custom,errors=cards(root)
     names=NAMES|{k:v['title'] for k,v in custom.items()}
     hidden=f'<input type="hidden" name="token" value="{token}"><input type="hidden" name="active" value="{active}">'
-    out='<section id="workbench"><small>SzLLM-Wiki 1.0.0</small><h2>我的工作台</h2><p>选择一套布局，再勾选需要的组件。隐藏组件会保留学习记录。</p>'
+    out='<section id="workbench"><small>SzLLM-Wiki 1.1 RC</small><h2>我的工作台</h2><p>选择一套布局，再勾选需要的组件。隐藏组件会保留学习记录。</p>'
     if warning:out+=f'<p>{e(warning)}</p>'
     if errors:out+='<small>未加载的卡片：'+e('、'.join(errors))+'</small>'
     out+=f'<form method="post" action="/layout">{hidden}<div class="layout-tabs">'
