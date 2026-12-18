@@ -7,6 +7,18 @@ from knowledge import outline, broken_sections
 
 
 class EditorialReview(unittest.TestCase):
+    def test_blind(self):
+        from editorial import blind
+        q=dict(id='q',stem='题',answer=['隐藏'],hint='隐藏',parts=[dict(prompt='小题',answer='隐藏')])
+        t=dict(id='a',body='隐藏',questions=[q])
+        card=blind(t,'q')
+        self.assertNotIn('隐藏',str(card))
+        self.assertEqual(card['parts'],['小题'])
+        self.assertIn('reference',blind(t,'q',card['revision']))
+        q['answer']=['新答案']
+        with self.assertRaises(ValueError):
+            blind(t,'q',card['revision'])
+
     def test_changed_heading(self):
         try:
             import mistune
@@ -37,14 +49,20 @@ class EditorialReview(unittest.TestCase):
     def lesson(self):
         return dict(body='## 二分查找的插入位置',questions=[
             dict(id=str(i),stem=f'题目{i}',angle=f'考点{i}',origin='AI生成',
-                 hint='提示',explain='推导',probe='追问') for i in range(5)])
+                 hint='提示',explain='推导',probe='追问') for i in range(3)])
 
     def test_initial_exercises(self):
         for change in [dict(origin='改编'),dict(origin='原题'),dict(angle='考点1'),
                        dict(stem='题目1'),dict(request_id='extra'),dict(hint=' ')]:
             topic=self.lesson()
             topic['questions'][0].update(change)
-            self.assertIn('4/5',next(lesson_gaps(topic,{})))
+            self.assertIn('2/3',next(lesson_gaps(topic,{})))
+
+    def test_optional_lesson(self):
+        topic=dict(self.lesson(),focus=False,questions=[])
+        self.assertFalse(list(lesson_gaps(topic,{})))
+        self.assertIn('缺少正文分节',list(lesson_gaps(dict(topic,body='正文'),{})))
+        self.assertIn('0/3',next(lesson_gaps(dict(topic,focus=True),{})))
 
     def test_legacy_angle(self):
         topic=self.lesson()

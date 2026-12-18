@@ -13,7 +13,7 @@ def field(name,value):
 
 
 def result_label(p):
-    return {'correct':'答对了','wrong':'再想一想','review':'需要复核'}[p['result']]
+    return {'correct':'答对了','wrong':'再想一想','review':'待讲评'}[p['result']]
 
 
 def written_response(q):
@@ -41,11 +41,8 @@ def practice(root,params,token):
     history=[r for r in history if "parent" not in r["payload"]]
     history=[dict(r,payload=effective_payload(r)) for r in history]
     latest={r['question']:r for r in history}
-    def passed(r):
-        p=r['payload']
-        return p['result']=='correct' and p['confidence']=='sure' and not p['assisted']
-    due=[k for k,v in latest.items() if not passed(v)]
-    todo=[k for k in bank if k not in latest]
+    groups,wrong=adaptive.review_groups(latest,history)
+    due=groups['retry']
     category=get('bank') if get('bank') in ('original','adapted','ai') else ''
     scope=next((t['id'] for t in book['topics'] if t['id']==get('scope')), '')
     free=get('mode')=='free'
@@ -55,21 +52,26 @@ def practice(root,params,token):
     body=f'''<div class="practice"><div class="learn"><a href="/study">{icon('list')}知识目录</a><a href="/study?mode=review">{icon('retry')}再练一次 · {len(due)}</a><a href="/study?history=1">{icon('history')}作答记录</a></div>'''
     def assessment(topic):
         pool=[k for k,(x,q) in bank.items() if x['id']==topic and q['origin']=='AI生成']
-        done=sum(k in latest for k in pool)
+        base=[k for k in pool if study.is_base_question(bank[k][1])]
+        done=sum(k in latest for k in base)
+        target=study.BASE_TARGET
         waiting=any(r['topic']==topic and r.get('count')==3 and r['status']=='pending' for r in study.requests_for_agent(root))
         fresh=[k for k in pool if k not in latest and bank[k][1].get('level')=='自适应']
         link=f'/study?bank=ai&amp;scope={topic}'
         if waiting:action=f'<a href="{link}">等待宿主 Agent 出题 · 刷新进度</a>'
         elif fresh:action=f'<a class="mini" href="/study?q={fresh[0]}&amp;scope={topic}&amp;bank=ai">继续测评 · 剩 {len(fresh)} 题</a>'
-        elif done>=5:
+        elif done>=target:
             state=adaptive.profiles(bank,history).get(topic,{})
-            action=('<form method="post" action="/generate">'+field('token',token)+field('id',secrets.token_hex(16))+field('topic',topic)+field('level','自适应')+f'<button>申请自适应测评 · 3 题</button></form><small>近期方向 · {state.get("strategy","探索")}　由宿主 Agent 出题</small>')
-        elif done<len(pool):
-            key=next(k for k in pool if k not in latest)
-            action=f'<a href="/study?q={key}&amp;scope={topic}&amp;bank=ai">继续练习 · 还差 {5-done} 题开启测评</a>'
-        else:action=f'<a href="{link}">请 Agent 补充基础练习</a>'
+            action=(f'<small>下一组 · {e(state.get("strategy","探索"))}练习，由宿主 Agent 出题</small>'
+                    +'<form method="post" action="/generate">'+field('token',token)+field('id',secrets.token_hex(16))+field('topic',topic)+field('level','自适应')+'<button>申请自适应测评 · 3 题</button></form>')
+        elif done<len(base):
+            key=next(k for k in base if k not in latest)
+            action=f'<a href="/study?q={key}&amp;scope={topic}&amp;bank=ai">继续练习 · 还差 {target-done} 题开启测评</a>'
+        elif not base and not next(t for t in book['topics'] if t['id']==topic).get('focus',True):
+            return ''
+        else:action=f'<small>还缺 {target-done} 道基础题，可请宿主 Agent 补充。</small>'
         progress=' data-waiting' if waiting else ''
-        return f'<div class="assessment" id="assessment-{topic}"{progress}><b>本节 AI 练习 · 已做 {done} / {len(pool)}</b>{action}</div>'
+        return f'<div class="assessment" id="assessment-{topic}"{progress}><div class="base-status"><b>基础练习</b><span>已做 {done} / {len(base)} 题</span><progress aria-label="本节基础练习完成进度" value="{done}" max="{max(1,len(base))}"></progress></div>{action}</div>'
     def filters():
         return field('mode','review' if review else 'free' if free else '')+field('bank',category)+field('scope',scope)
     def page(content,wiki=False):
@@ -111,7 +113,9 @@ def practice(root,params,token):
             for step in p['steps']:
                 out += f'<li><strong>{e(step["prompt"])}</strong><p>{e(step["standard"])}</p></li>'
             out += '</ol></details>'
-        out+=f'</div><details><summary>核对答案与依据</summary><p class="response-text">{e("、".join(q["answer"]))}</p><small>答案依据　{ref(t,q["basis"],q.get("basis_source"))}</small><p>{e(q["explain"])}</p></details></section>'
+        answer_kind=next((row.get('answer_kind','待核实') for paper in book.get('papers',{}).values()
+                          for row in paper['entries'] if row.get('question')==q['id']),'待核实')
+        out+=f'</div><details><summary>核对答案与依据</summary><p class="response-text">{e("、".join(q["answer"]))}</p><small>答案来源 {e(answer_kind)} · 答案依据　{ref(t,q["basis"],q.get("basis_source"))}</small><p>{e(q["explain"])}</p></details></section>'
         out+='<section><h2>接着聊这一步</h2>'
         for msg in chat:
             if msg['payload']['parent']==r['id']:
@@ -123,13 +127,10 @@ def practice(root,params,token):
         if variants:
             variant=next((x for x in variants if x not in latest),variants[0])
             out+=f'<article><div><b>{icon("spark")} 举一反三</b><small>用 AI 变式再试一次，原题记录会保留。</small></div><a class="mini" href="/study?q={variant}&amp;bank=ai">练同类题</a></article>'
-        plan=adaptive.schedule(bank,history)
-        nextkeys=adaptive.recommend(bank,history,order,k,plan=plan,include_pending=review,focus=journal.focus(root,bank,history))
+        nextkeys=adaptive.recommend(bank,history,order,k,focus=journal.focus(root,bank,history))
         if q.get('level')=='自适应':
             nextkeys=[x for x in bank if x not in latest and bank[x][1].get('request_id')==q['request_id']] or nextkeys
         if free and k in order and q.get("level")!="自适应":nextkeys=order[order.index(k)+1:]
-        if k in plan and p['result']=='correct' and latest[k]['id']==r['id']:
-            out+=f'<small class="review-plan">下次复习 · {plan[k][0].isoformat()}</small>'
         out+=f'<div class="learn"><a href="/study?q={k}{suffix}">再做这题</a><a href="/study?topic={t["id"]}">回看知识点</a>'
         if nextkeys:out+=f'<a class="pill" href="/study?q={nextkeys[0]}{suffix}">下一题 →</a>'
         else:out+='<a class="pill" href="/study">查看进度</a>'
@@ -179,25 +180,29 @@ def practice(root,params,token):
             out+=f'<details class="study-slot" data-slot="{slot}" data-layout="{active}" data-question="{key}"><summary>{workbench.NAMES[slot]} <small></small></summary><button class="secondary" type="button">固定本题</button> <button class="secondary" type="button">放弃草稿</button><div class="slot-content"></div></details>'
         suffix='&amp;scope='+t['id']
     elif review:
-        wrong={r['question']:r for r in history if r['payload']['result']=='wrong'}
-        fixed=[k for k in latest if k not in due and k in wrong]
-        corrected=get('tab')=='fixed'
-        if corrected:
-            order=[k for k in fixed if not scope or bank[k][0]['id']==scope or scope in bank[k][1].get('topics',[])]
+        titles={'retry':'待重练','wrong':'已评错题','pending':'待讲评','fixed':'已订正'}
+        tab=get('tab') if get('tab') in titles else 'retry'
+        corrected=tab=='fixed'
+        pool=groups[tab]
+        if tab!='retry':
+            order=[k for k in pool if not scope or bank[k][0]['id']==scope or scope in bank[k][1].get('topics',[])]
             suffix='&amp;scope='+scope if scope else ''
-        out=f'''<h1>错题回顾</h1><div class="reviewtabs"><a aria-current="{str(not corrected).lower()}" href="/study?mode=review">待重练 {len(due)}</a><a aria-current="{str(corrected).lower()}" href="/study?mode=review&amp;tab=fixed">已订正 {len(fixed)}</a></div>'''
-        pool=fixed if corrected else due
+        out='<h1>作答回顾</h1><div class="reviewtabs">'
+        for name,title in titles.items():
+            out+=f'<a aria-current="{str(tab==name).lower()}" href="/study?mode=review&amp;tab={name}">{title} {len(groups[name])}</a>'
+        out+='</div>'
+        if tab=='retry':out+='<p>待重练包括已评错题，以及用过提示或没把握的答对题。</p>'
         related={tid for key in pool for tid in [bank[key][0]['id'],*bank[key][1].get('topics',[])]}
         if pool:
             options=''.join(f'<option value="{t["id"]}"{" selected" if scope==t["id"] else ""}>{e(t["title"])}</option>'
                             for t in book['topics'] if t['id'] in related or t['id']==scope)
             out+=('<form class="review-filter" action="/study">'+field('mode','review')
-                  +(field('tab','fixed') if corrected else '')+
+                  +field('tab',tab)+
                   '<select name="scope" aria-label="按知识点筛选"><option value="">全部知识点</option>'
                   +options+f'</select><button>筛选</button><small>{len(order)} 题</small></form>')
         for key in order:
             topic,q=bank[key];row=latest[key];payload=row['payload']
-            last_wrong=wrong.get(key)
+            last_wrong=wrong.get(key) if corrected or payload["result"]=="wrong" else None
             detail='上次错答　'+e('、'.join(last_wrong['payload']['answer'])) if last_wrong else '上次作答　'+e('、'.join(payload['answer']))
             if corrected: detail+='<span class="rectified">订正后　'+e('、'.join(payload['answer']))+'</span>'
             tid=topic['id']
@@ -207,7 +212,7 @@ def practice(root,params,token):
         if not order and pool:
             out+='<p>这个知识点下没有符合条件的题目。选择全部知识点即可查看本组题目。</p>'
         elif not order:
-            out+='<section class="calm">'+('已订正的题目会留在这里。' if corrected else '暂时没有需要重练的题。答错、看过提示和没把握的题都会出现在这里。')+'<p><a href="/study">返回知识目录 →</a></p></section>'
+            out+=f'<section class="calm">暂无{titles[tab]}的题目。<p><a href="/study">返回知识目录 →</a></p></section>'
         return page(out)
     elif category:
         title={'original':'资料原题','adapted':'改编题','ai':'AI 生成'}[category]
@@ -218,7 +223,7 @@ def practice(root,params,token):
         out+='</nav>'
         if category=='ai':
             if scope:out+=assessment(scope)
-            else:out+='<small>选定知识点后，完成五道不同的 AI 题即可申请三题测评。</small>'
+            else:out+='<small>选定知识点后，完成三道不同的 AI 基础题即可申请三题测评。</small>'
             options=''.join(f'<option value="{t["id"]}"{" selected" if scope==t["id"] else ""}>{e(t["title"])}</option>' for t in book['topics'])
             out+='<section><form method="post" action="/generate">'+field('token',token)+field('id',secrets.token_hex(16))
             out+=f'<select aria-label="知识点" name="topic">{options}</select> <select aria-label="练习方向" name="level"><option>基础</option><option>变式</option><option>提高</option><option>验证</option></select> <button>{icon("spark")} 请 Agent 出一题</button></form><small>请求保存在本课程，Agent 处理并核对后发布。刷新此页查看进度。</small>'
@@ -231,7 +236,7 @@ def practice(root,params,token):
     else:
         focus=journal.focus(root,bank,history)
         panel=verification_panel(root,book,bank,history,focus,token)
-        return page(dashboard(book,bank,latest,due,todo,history,focus,panel,root))
+        return page(dashboard(book,bank,latest,groups,history,focus,panel,root))
     for k in order:
         t,q=bank[k]
         state=reason(latest[k]['payload']) if k in latest else '未练习'

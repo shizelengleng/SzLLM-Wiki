@@ -1,0 +1,104 @@
+{
+  "examples/audio-mechanism.md": {
+    "date": "2026-12-18",
+    "reviewer": "Wegener",
+    "result": "复审无阻断，非出处认证",
+    "sha256": "1434406d7be9a10f3ea089e5c95eb78c8b52a8e8624812802cc9f7316cd8069e"
+  },
+  "examples/binary-bounds.md": {
+    "date": "2026-12-18",
+    "reviewer": "Wegener",
+    "result": "复审无阻断，非出处认证",
+    "sha256": "be31e92915517c48922fe361cd8ca31005546749131fc25b56de3b76b2651f70"
+  },
+  "examples/chain-editorial.md": {
+    "date": "2026-12-18",
+    "reviewer": "Wegener",
+    "result": "复审无阻断，非出处认证",
+    "sha256": "80d514567fb4f7d7c539f6cac0b40e73b35ea009d0d3ef7de54804eb893b8ae9"
+  },
+  "examples/figures/bfs.json": {
+    "date": "2026-12-18",
+    "reviewer": "Lagrange",
+    "result": "复审无阻断，非出处认证",
+    "sha256": "92a0df150e5f687ac30d5f0e30341cdaa1d1556a2f8b520ff9e2565b460f6200"
+  },
+  "examples/figures/chain.json": {
+    "date": "2026-12-18",
+    "reviewer": "Lagrange",
+    "result": "复审无阻断，非出处认证",
+    "sha256": "9ad206cbc151773553f70832bec75755a4df269247d78e98cce1b5a7a00237ef"
+  },
+  "examples/figures/hash.json": {
+    "date": "2026-12-18",
+    "reviewer": "Lagrange",
+    "result": "复审无阻断，非出处认证",
+    "sha256": "f887927dbfa53112f15e784dd30a3224f80514b549cd3bb4893245502cfe5170"
+  },
+  "examples/figures/huffman.json": {
+    "date": "2026-12-18",
+    "reviewer": "Lagrange",
+    "result": "复审无阻断，非出处认证",
+    "sha256": "6a6a6c30c0c1077fda688f4e7ccbd89d2226c435f037b37abe5ca33b295d5217"
+  },
+  "examples/figures/quick.json": {
+    "date": "2026-12-18",
+    "reviewer": "Lagrange",
+    "result": "复审无阻断，非出处认证",
+    "sha256": "cc608b0f30a82be07ce4a254567c1887b8bb323d794e53ad03cee4fb45e501a5"
+  },
+  "examples/figures/traverse.json": {
+    "date": "2026-12-18",
+    "reviewer": "Lagrange",
+    "result": "复审无阻断，非出处认证",
+    "sha256": "717a332d2015bd1760e878bf8ce84208330fef1d21ffbb03b4e6644e714d9456"
+  },
+  "examples/linear-definition.md": {
+    "date": "2026-12-18",
+    "reviewer": "Wegener",
+    "result": "复审无阻断，非出处认证",
+    "sha256": "9f2c438e3543aaf8f791785854f857ddb3d96d02b7666e58c4eff1410a08d122"
+  },
+  "examples/linked-list.json": {
+    "date": "2026-12-18",
+    "reviewer": "Hegel",
+    "result": "复审无阻断，非出处认证",
+    "sha256": "9f48cb2fdfe3cbf9b7119c22ebd816a7a1ee038528ec1b92d585feb4c042706d"
+  },
+  "examples/media-theory.md": {
+    "date": "2026-12-18",
+    "reviewer": "Wegener",
+    "result": "复审无阻断，非出处认证",
+    "sha256": "59839333ebc0732e3eb2834a02e2a63e5abe17451094827741ae54a0f15ae52a"
+  },
+  "examples/stack-queue.json": {
+    "date": "2026-12-18",
+    "reviewer": "Hegel",
+    "result": "复审无阻断，非出处认证",
+    "sha256": "36b737267dfb97ac1a9be623c87a1d4c9a50bb9a0fa12e021279e80dc6fdbaef"
+  },
+  "examples/terms.json": {
+    "date": "2026-12-18",
+    "reviewer": "Hegel",
+    "result": "复审无阻断，非出处认证",
+    "sha256": "7e45b26b4d1e81f86dc98e108895762d46df9f3e73e26d7d375924bb6d22c0f0"
+  },
+  "examples/weekly-review.json": {
+    "date": "2026-12-18",
+    "reviewer": "Hegel",
+    "result": "复审无阻断，非出处认证",
+    "sha256": "ac7a0858110cd6b0bac5818d089885c944b8c88906939b7e394fcaba7b5fc854"
+  },
+  "references/editorial.md": {
+    "date": "2026-12-18",
+    "reviewer": "Wegener",
+    "result": "复审无阻断，非出处认证",
+    "sha256": "1ba625c802164234fd7285a6718223169dbfc0cd71eecea2d90330020d03a336"
+  },
+  "examples/editorial-contrasts.md": {
+    "date": "2026-12-18",
+    "reviewer": "Wegener",
+    "result": "三组反例及修订均通过，自拟非原题",
+    "sha256": "b515b3bb42aebcdd475db7c99d6aab7819882e2168d9b15c36d86864239640a1"
+  }
+}

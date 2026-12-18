@@ -1,0 +1,103 @@
+#appearance.visual-editor{--ink:#253938;--accent:#286759;--line:#e2e6e2;padding:24px clamp(14px,3vw,34px);color:var(--ink);font:14px/1.6 system-ui,sans-serif;border:1px solid var(--line);border-radius:16px}
+#appearance .studio-heading,#appearance .studio-actions,#appearance .studio-target,#appearance .studio-nav,#appearance .studio-strip,#appearance .studio-dock,.reading-tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#appearance .studio-heading{justify-content:space-between}
+#appearance .studio-heading h2{font:700 28px/1.4 var(--serif);margin:0;color:var(--ink)}
+#appearance small{font-size:13px;color:#657573}
+#appearance.visual-editor button{font:500 14px/1.5 system-ui,sans-serif;cursor:pointer;color:#4e605e;background:none;border:0;outline:0;box-shadow:none;border-radius:7px;padding:8px 12px;margin:0;width:auto}
+#appearance.visual-editor button:hover{background:#f2f5f2;color:var(--accent)}
+#appearance.visual-editor button[aria-pressed=true],#appearance.visual-editor .studio-actions button:first-child{background:#e1efe9;color:#185748;font-weight:650}
+#appearance.visual-editor button:focus-visible{outline:2px solid #286759;outline-offset:2px}
+#appearance .studio-nav{margin:18px 0}
+#appearance .studio-stage,.launch-card{border-radius:12px;overflow:hidden;isolation:isolate}
+.studio-cover,.launch-card{height:275px;position:relative;isolation:isolate;overflow:hidden}
+.studio-print,.launch-card:before{content:"";position:absolute;inset:0;background:var(--art) center/cover;z-index:-1}
+.studio-print.classic,#appearance .sample.classic,.launch-card.classic:before{background:radial-gradient(circle at 76% 47%,#e99e66 0 12%,transparent 12.3%),repeating-radial-gradient(ellipse at 72% 150%,transparent 0 9px,#63878566 10px 11px,transparent 12px 17px),#eee7d7}
+.studio-title,.launch-window{position:absolute;inset:0;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;padding:7%;background:linear-gradient(90deg,#fffaf1ed,transparent 72%);color:#253938}
+.studio-print.cosmos+.studio-title,.cosmos .launch-window{color:white;background:linear-gradient(90deg,#0d172ccc,transparent 80%)}
+#appearance :is(.studio-title,.launch-window,.studio-page) small{color:inherit;letter-spacing:.06em}
+.studio-title strong,.launch-window strong{font:700 clamp(25px,4vw,42px)/1.5 Georgia,var(--serif)}
+#appearance .studio-target{margin:14px 0}
+#appearance .studio-target span,#appearance .studio-dock span{margin-right:auto;color:#697975}
+#appearance.visual-editor .swatches{grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin:0}
+#appearance.visual-editor .swatches button{width:100%;min-width:0;padding:4px 4px 6px;position:relative;outline:none}
+#appearance .swatches .sample{aspect-ratio:1.95;border-radius:5px}
+#appearance .studio-page{border:1px solid #0001;border-radius:12px;padding:26px 8%;color:#273745;background:#fffefa}
+.studio-page strong{display:block;font:700 26px/1.6 var(--serif)}
+#appearance .studio-page p{font:17px/1.85 var(--serif);text-indent:2em;color:inherit;height:130px;overflow:auto;margin:12px 0}
+#appearance .studio-page[data-paper=night]{background:#172234;color:#e4ecf3}
+#appearance .studio-page[data-paper=ivory]{background:#fff7e4;color:#423629}
+#appearance .studio-page[data-paper=mist]{background:#edf5f1;color:#213f37}
+.studio-folio{font-size:13px;opacity:.8}
+.reading-tools{margin-top:14px;justify-content:space-between;background:#fffffff5;border-radius:10px;padding:6px}
+#appearance .papers button{background:#fffefb;color:#344258;box-shadow:inset 0 0 0 1px #0002}
+#appearance .papers [data-pick=reader-ivory]{background:#fff0c9}
+#appearance .papers [data-pick=reader-mist]{background:#d6eae2}
+#appearance .papers [data-pick=reader-night]{background:#172234;color:white}
+#appearance .papers button[aria-pressed=true]{box-shadow:inset 0 0 0 2px #478875}
+#appearance .studio-dock{margin:22px 0}
+#appearance .studio-actions{margin-top:20px;padding:16px 0;border-block:1px solid var(--line);flex-direction:row-reverse}
+#appearance .studio-actions [value=reset]{margin-right:auto}
+#appearance details{margin:0;padding:14px 0;border-bottom:1px solid var(--line)}
+#appearance summary{cursor:pointer;font-weight:550;overflow-wrap:anywhere}
+#appearance details:last-of-type{margin-bottom:18px}
+#appearance.visual-editor details .choices{display:flex;flex-direction:column}
+#appearance.visual-editor [hidden]{display:none!important}
+@media(prefers-reduced-motion:no-preference){
+#appearance:has([data-motion=auto]) button{transition:background-color .2s,color .2s}
+.studio-stage[data-motion=auto] .studio-print{animation:studio-drift 18s ease-in-out infinite alternate}
+}
+@keyframes studio-drift{to{scale:1.055}}
+@media(max-width:680px){
+#appearance.visual-editor button{padding:7px;font-size:13px}
+#appearance .studio-target span{display:none}
+#appearance.visual-editor .swatches{gap:3px}
+#appearance .swatches .sample{aspect-ratio:1}
+.studio-cover,.launch-card{height:195px}
+#appearance .studio-page{padding:16px}
+#appearance .studio-page p{height:165px}
+#appearance .studio-strip{gap:3px}
+#appearance .studio-dock span{width:100%}
+}
+#appearance .studio-actions [value=reset]{order:2;margin-right:0}
+#appearance .studio-actions button:last-child{order:1;margin-right:auto}
+#appearance .studio-actions:has(button:last-child[hidden]) [value=reset]{margin-right:auto}
+#appearance .papers button{min-width:40px}
+#appearance.visual-editor .studio-nav{display:grid;grid-template-columns:repeat(3,1fr);gap:0;position:relative;border-bottom:1px solid var(--line);margin:18px 0 20px}
+#appearance.visual-editor .studio-nav button{background:transparent;white-space:nowrap;padding:12px 0;color:#61716e}
+#appearance.visual-editor .studio-nav button:is(:hover,[aria-pressed=true]){color:#175847}
+#appearance .studio-nav:after{content:"";position:absolute;bottom:-1px;left:0;width:33.3333%;height:3px;border-radius:2px;background:var(--accent);transform:translateX(calc(100% * var(--slot)))}
+#appearance.visual-editor .swatches button{font-weight:500;overflow:hidden}
+#appearance.visual-editor .swatches .sample{aspect-ratio:1.64;border-radius:5px;background-position:center}
+#appearance.visual-editor .swatches .cosmos{background-position:66% center}
+#appearance.visual-editor .swatches .edition{background-position:center bottom}
+#appearance.visual-editor .swatches button:after{content:attr(data-mark);display:block;min-height:18px;font-size:11px;line-height:18px;color:var(--accent)}
+#appearance .swatches:not(:has([data-mark="总主页"])) button:after{display:none}
+@media(prefers-reduced-motion:no-preference){
+#appearance:has(.studio-stage[data-motion=auto]) .studio-nav:after{transition:transform .26s cubic-bezier(.2,.75,.3,1)}
+}
+@media(max-width:520px){
+#appearance.visual-editor .swatches .sample{aspect-ratio:1}
+#appearance.visual-editor .swatches button{padding-inline:2px}
+#appearance.visual-editor .swatches button:after{font-size:10px}
+}
+@media(max-width:520px){
+#appearance .studio-title{justify-content:flex-end;background:linear-gradient(0deg,#fffaf2f5,transparent 72%)}
+#appearance .studio-print.cosmos+.studio-title{background:linear-gradient(0deg,#081325fa,#081325a8 30%,transparent 65%)}
+}
+
+#appearance .course-proof{display:flex;align-items:center;gap:18px;margin-top:18px;padding:14px;border-radius:12px;background:#fafaf7}
+#appearance .course-proof .sample{width:28%;max-width:145px;margin:0;flex:none}
+#appearance .course-proof small{display:block;margin-top:6px;color:inherit}
+#appearance .course-proof[data-paper=night]{background:#172234;color:#e4ecf3}
+#appearance .course-proof[data-paper=mist]{background:#edf5f1;color:#213f37}
+#appearance .course-proof[data-paper=ivory]{background:#fff7e4;color:#423629}
+#appearance .local-reader:before,#appearance .local-subject:before{content:"阅读纸张";font-weight:600;min-width:72px}
+#appearance .local-subject:before{content:"学科主页"}
+#appearance .studio-actions small{order:3;margin-right:auto}
+#appearance .studio-actions button:nth-child(3){order:1}
+#appearance .studio-actions:has(button:nth-child(3)[hidden]) [value=reset]{margin-right:auto}
+@media(max-width:520px){#appearance .studio-actions small{width:100%}}
+@media(max-width:600px){
+#appearance .local-reader:before,#appearance .local-subject:before{width:100%;margin:6px 0}
+#appearance.visual-editor .choices .studio-strip button{padding-inline:5px}
+}

@@ -7,12 +7,99 @@ class Intake(unittest.TestCase):
     def setUp(self):
         tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup);self.root=Path(tmp.name)
         records.write(self.root/'manifest.json',[dict(source=x,sha256=x,units=3) for x in ('书','卷','解')])
+        from test_alignment import approve
+        approve(self.root)
         self.path=Path(agent.prepare(self.root,'书',1)['file'])
         self.topic=records.load(self.path);self.topic.update(title='队列',body='队列先进先出。',question=None)
         self.q=dict(number='一、1',origin='原题',page=2,stem='1、2 依次入队，先出哪个？',options=['1','2'],answer=['1'],basis=3,hint='看队首',explain='先入先出',probe='如何判空？')
 
     def commit(self,d,path=None):
         path=path or self.path;records.write(path,d);return agent.commit(self.root,path)
+
+    def test_type_backfill(self):
+        self.topic['questions']=[self.q]
+        self.commit(self.topic)
+        old=next(study.items(records.load(self.root/'course.json')))[0]
+        study.submit(self.root,old,'e'*32,['1'],'sure','',False)
+        self.assertEqual(agent.audit(self.root)['question_types']['missing_originals'],1)
+        self.q.update(source_type='选择题',question_type='单选')
+        self.assertEqual(self.commit(self.topic)['added'],0)
+        book=records.load(self.root/'course.json')
+        self.assertEqual(next(study.items(book))[0],old)
+        self.assertEqual(agent.audit(self.root)['question_types']['mapping'][0]['source_type'],'选择题')
+        self.q.update(source_type='简答')
+        with self.assertRaises(ValueError):self.commit(self.topic)
+
+    def test_types_pending(self):
+        self.topic['questions']=[dict(self.q,answer=[],source_type='<综合>',question_type='单选')]
+        self.commit(self.topic)
+        html=practice.practice(self.root,dict(papers=['pending']),'t')
+        self.assertIn('&lt;综合&gt;',html)
+        self.topic['questions']=[self.q]
+        self.commit(self.topic)
+        self.assertEqual(agent.audit(self.root)['question_types']['published']['原题'],{'单选':1})
+
+    def test_provenance(self):
+        self.topic.update(source_kind='教师资料',provided_by='教师',questions=[
+            dict(self.q,source_kind='教材',source_note='<书名> 3.2'),
+            dict(self.q,number='二',stem='讲义题'),
+            dict(self.q,number='三',stem='自拟',origin='AI生成')])
+        self.commit(self.topic)
+        report=agent.audit(self.root)['question_types']
+        self.assertEqual(report['provenance_gaps'],0)
+        self.assertEqual({(r['source_kind'],r['provided_by'],r['count']) for r in report['provenance']},
+                         {('教材','教师',1),('教师资料','教师',1)})
+        self.topic['questions'][2]['provided_by']='教师'
+        with self.assertRaises(ValueError):self.commit(self.topic)
+
+    def test_provenance_pending(self):
+        self.topic['questions']=[dict(self.q,answer=[],source_kind='教材',source_note='<书名>')]
+        self.commit(self.topic)
+        self.assertIn('&lt;书名&gt;',practice.practice(self.root,dict(papers=['pending']),'t'))
+        self.topic['questions']=[self.q]
+        self.commit(self.topic)
+        report=agent.audit(self.root)['question_types']
+        self.assertEqual(report['provenance_preview'][0]['missing'],['provided_by'])
+        self.assertEqual(report['provenance'][0]['provided_by'],'待核实')
+        self.q.update(provided_by='教师')
+        self.assertEqual(self.commit(self.topic)['added'],0)
+        self.q.update(source_kind='教师资料')
+        with self.assertRaises(ValueError):self.commit(self.topic)
+
+    def test_extra_locations(self):
+        self.topic['questions']=[self.q]
+        self.commit(self.topic)
+        old=next(study.items(records.load(self.root/'course.json')))[0]
+        ref=dict(source='卷',sha256='卷',page=1,number='<二>',provided_by='教师')
+        self.q.update(also_seen=[ref],answer_kind='教材参考答案')
+        self.commit(self.topic)
+        self.commit(self.topic)
+        self.assertEqual(next(study.items(records.load(self.root/'course.json')))[0],old)
+        report=agent.audit(self.root)['question_types']
+        self.assertEqual(report['answer_sources'],{'教材参考答案':1})
+        self.assertEqual(report['originals_by_source']['卷']['additional'],1)
+        html=practice.practice(self.root,dict(papers=['all']),'t')
+        self.assertIn('&lt;二&gt;',html)
+        self.assertIn('教材参考答案',html)
+        for refs in ([],[ref,ref],[ref,dict(ref,page=4)],[dict(ref,sha256='错')]):
+            self.q.update(also_seen=refs)
+            with self.assertRaises(ValueError):self.commit(self.topic)
+        self.q.update(also_seen=[ref,dict(ref,page=2)])
+        self.commit(self.topic)
+        self.assertEqual(agent.audit(self.root)['question_types']['extra_locations'],2)
+
+    def test_false_answer_label(self):
+        self.topic['questions']=[dict(self.q,origin='AI生成',answer_kind='教师参考答案')]
+        with self.assertRaises(ValueError):self.commit(self.topic)
+
+    def test_candidate_only(self):
+        a=dict(self.q,source='书',id='a')
+        b=dict(a,id='b',source='卷',options=['2','1'])
+        book=dict(topics=[dict(questions=[a,b])])
+        self.assertEqual(len(question_bank.cross_source_candidates(book)),1)
+        self.assertEqual(len(book['topics'][0]['questions']),2)
+        b['stem']='另一题'
+        self.assertFalse(question_bank.cross_source_candidates(book))
 
     def test_batch(self):
         self.topic['questions']=[self.q,dict(self.q,number='二',stem='改编示例',origin='改编'),dict(self.q,number='三',stem='自拟示例',origin='AI生成')]

@@ -33,6 +33,8 @@ def snapshot(source):
     book['topics'] = []
     for t in original['topics']:
         topic = pick(t, 'id chapter title body summary pages source sha256 links evidence card')
+        if 'preview' in t:
+            topic['preview'] = pick(t['preview'], 'definition condition example aliases')
         topic['questions'] = [pick(q, 'id stem answer options integer origin hint explain probe page basis topics basis_sha256 source angle multi parts basis_source sha256 aliases')
                               for q in t['questions'] if q['origin']=='AI生成' and not q.get('request_id')]
         book['topics'].append(topic)
@@ -69,17 +71,17 @@ def public_page(html):
         if url == '/':
             tag.decompose()
         elif url.startswith('/read/'):
-            tag.replace_with(tag.get_text().replace(' ↗',''))
+            tag.replace_with(tag.get_text(types=None).replace(' ↗',''))
         elif url.startswith(('/import','/journal','/confirm','/subjects','/chapter.md')) or url in ('/study?bank=original','/study?bank=adapted') or 'papers=' in url:
             tag.decompose()
     for tag in doc.select('label:has(input[value="capture"]),option[value="capture"]'):
         tag.decompose()
     for tag in doc.select('.assessment small, .practice > small'):
-        if '即可申请三题测评' in tag.get_text() or '宿主 Agent 出题' in tag.get_text():
+        if '宿主 Agent' in tag.get_text() or '即可申请三题测评' in tag.get_text():
             tag.decompose()
     for tag in doc.select('.assessment a'):
         if tag.string:
-            tag.string = re.sub(' · 还差[0-9]+题开启测评', '', tag.string)
+            tag.string = re.sub(' · 还差 *[0-9]+ *题开启测评', '', tag.string)
     for tag in doc.select('.attempt small'):
         if tag.string:
             tag.string = tag.string.replace('已讲评','参考解析').replace('等待 Agent','自行核对')

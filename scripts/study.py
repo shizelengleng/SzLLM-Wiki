@@ -1,9 +1,20 @@
 """Study data stays beneath the course output. Semantic work belongs to the host agent."""
 import hashlib, json, time, re, os, sys, argparse
+if __name__ == '__main__':
+    import integrity
+    integrity.guard()
+
 import knowledge
 import records as store
 from records import load, save, history, reply
 from pathlib import Path
+
+
+BASE_TARGET = 3
+
+
+def is_base_question(q):
+    return q['origin']=='AI生成' and not q.get('request_id') and q.get('level') not in ('自适应','验证')
 
 
 def encode(value):
@@ -26,6 +37,7 @@ def validate(book, records):
     check(isinstance(book['topics'],list) and (book['topics'] or book.get('papers')),'课程为空')
     for t in book['topics']:
         strings(t,'id title body source sha256')
+        check(isinstance(t.get('focus',True),bool),'focus 请填写 true 或 false')
         identify(t)
         knowledge.validate(t,sources,{x["id"] for x in book["topics"]})
         limit=sources.get((t['source'],t['sha256']),0)
@@ -80,6 +92,9 @@ def validate(book, records):
         for row in paper['entries']:
             check(row['number'] not in numbers,'试卷题号重复')
             numbers.add(row['number'])
+            from question_bank import validate_labels, validate_locations
+            validate_labels(row)
+            validate_locations(row,paper,records)
             if row.get('pending'):continue
             pair=registered.get(row.get('question'))
             check(pair and pair[0]==row['topic'],'试卷缺少已发布的关联题目')
@@ -87,29 +102,80 @@ def validate(book, records):
             check(all(row[k]==q[k] for k in ('page','stem','options','origin')) and q.get('source')==paper['source'] and q.get('sha256')==paper['sha256'],'试卷索引与题库不一致')
 
 
+def delivery(root):
+    """Called under the course lock after migration and publication."""
+    import agent
+    report = agent.audit(root)
+    gaps = report['issues'][:]
+    for t in load(root/'course.json')['topics']:
+        if 'preview' not in t and not t.get('summary','').strip():
+            gaps.append(t['id']+' · 缺少术语卡或旧课摘要')
+    return dict(ready=not gaps, issues=gaps, review='需人工核对样章与原页')
+
+
 def publish(root,book):
     store.migrate(root)
     with store.writing(root):
+        _publish(root,book,whole=True)
+        return delivery(root)
+
+
+def _publish(root,book,*,whole=False,before_write=None,practice_only=False):
+    if practice_only:
+        prior = load(root/'course.json')
+        def body(course):
+            return dict(course, topics=[{k:v for k,v in t.items() if k!='questions'} for t in course['topics']])
+        if body(book) != body(prior) or any(
+            new['questions'][:len(old['questions'])] != old['questions']
+            for old,new in zip(prior['topics'], book['topics'])
+        ):
+            raise ValueError('加练只允许追加题目')
+    else:
+        import alignment
+        alignment.require(root,book)
+    try:
         path=root/'course.json'
-        if path.exists() and 'papers' in book and book['papers']!=load(path).get('papers',{}):
+        if whole and path.exists() and 'papers' in book and book['papers']!=load(path).get('papers',{}):
             raise ValueError('整课草稿的试卷索引已变化，请用 paper 和 commit 分批合并')
-        _publish(root,book)
+        _publish_checked(root,book,before_write)
+    except (ValueError,KeyError,TypeError):
+        saved = root/'history/manifest.published.json'
+        if path.exists() and saved.exists() and store.rows(root,'attempts')[0]:
+            previous_book = load(path)
+            manifest = load(root/'manifest.json')
+            try:
+                validate(previous_book,manifest)
+            except ValueError:
+                previous = load(saved)
+                validate(previous_book,previous)
+                store.write(root/'history/manifest.rejected.json',manifest)
+                store.write(root/'manifest.json',previous)
+        raise
 
 
-def _publish(root,book):
+def _publish_checked(root,book,before_write=None):
+    if not isinstance(book.get('question_angles',{}),dict):
+        raise ValueError('question_angles 应为题号到考点的映射')
     manifest=load(root/'manifest.json')
     target=root/'course.json'
     previous_book=load(target) if target.exists() else {'topics':[]}
     old={x['id']:x for x in previous_book['topics']}
+    if 'question_angles' in previous_book:
+        book['question_angles']={**previous_book['question_angles'],**book.get('question_angles',{})}
     if previous_book.get('papers') and 'papers' not in book:
         book['papers']=previous_book['papers']
+    for topic in book['topics']:
+        previous = old.get(topic['id'], {})
+        if 'preview' in previous:
+            topic.setdefault('preview', previous['preview'])
     validate(book,manifest)
+    from question_bank import preserves_entry
     for pid,paper in previous_book.get('papers',{}).items():
         incoming=book.get('papers',{}).get(pid,{})
         entries={r['number']:r for r in incoming.get('entries',[])}
         for row in paper['entries']:
             updated=entries.get(row['number'])
-            if not updated or (row.get('question') and updated!=row):
+            if not updated or (row.get('question') and not preserves_entry(row,updated)):
                 raise ValueError('草稿会覆盖试卷记录，请重新读取当前课程后再合并')
     for t in book['topics']:
         prev=old.get(t['id'],{})
@@ -123,7 +189,8 @@ def _publish(root,book):
     if removed:
         protected={r['question'] for r in store.rows(root,'attempts')[0]}
         protected.update(k for k,_,q in items(previous_book) if q.get('request_id'))
-        if protected & removed:raise ValueError('草稿会断开已有作答或出题记录，请保留原题及版本')
+        if protected & removed:
+            raise ValueError('草稿会断开已有作答或出题记录，请保留原题及版本')
     for t in previous_book['topics']:
         if not any(x['id']==t['id'] for x in book['topics']):raise ValueError('草稿缺少已有知识点，请合并当前课程再发布')
     for t in book['topics']:
@@ -136,6 +203,8 @@ def _publish(root,book):
         index.append(f"- [{t['title']}](topics/{t['id']}.md)")
         knowledge.publish(root,t,old.get(t['id']))
     save(wiki/'index.md','\n\n'.join(index)+'\n')
+    if before_write:
+        before_write(book)
     store.write(root/'course.json',book)
     with (wiki/'log.md').open('a',encoding='utf8') as f:
         f.write(time.strftime('%Y-%m-%d %H:%M:%S')+' · 发布 '+book['title']+'\n\n')
@@ -247,7 +316,8 @@ def request_question(root,topic,level,token):
             book=load(root/'course.json')
             keys={k for k,x,q in items(book) if x['id']==topic and q['origin']=='AI生成'}
             done={a['question'] for a in history(root) if 'parent' not in a['payload']}
-            if len(keys & done)<5:raise ValueError('请先完成当前知识点的五道不同 AI 题')
+            base={k for k,x,q in items(book) if k in keys and is_base_question(q)}
+            if len(base & done)<BASE_TARGET:raise ValueError(f'请先完成当前知识点的 {BASE_TARGET} 道不同 AI 基础题')
             if any(k not in done and q.get('level')==level for k,x,q in items(book) if k in keys):
                 raise ValueError('请先完成上一组测评')
             save(path,encode(dict(id=token,topic=topic,title=t['title'],level=level,count=3,sha256=t['sha256'],status='pending')))
@@ -291,7 +361,7 @@ def add_batch(root,token,rows):
                 q.update(id=f'adapt-{token}-{i}',level='自适应',request_id=token,origin='AI生成',page=q['basis'],multi=len(q['answer'])>1)
                 batch.append(q)
             t['questions'].extend(batch)
-            _publish(root,book)
+            _publish(root,book,practice_only=True)
         if len(batch)!=3:raise ValueError('请检查本组记录')
         req.update(status='published',question=batch[0]['id'],questions=[q['id'] for q in batch])
         store.write(path,req)
@@ -317,7 +387,7 @@ def _add(root,token,q):
     if not any(old.get('request_id')==token for old in t['questions']):
         if any(old['stem'].strip()==q['stem'].strip() for old in t['questions']):raise ValueError('题干重复')
         t['questions'].append(q)
-        _publish(root,book)
+        _publish(root,book,practice_only=True)
     req.update(status='published',question=next(old['id'] for old in t['questions'] if old.get('request_id')==token))
     save(path,encode(req))
 
@@ -336,7 +406,7 @@ if __name__=='__main__':
     root=args.out.resolve()
     if args.action=='requests': print(encode([r for r in requests_for_agent(root) if r['status']=='pending']))
     if args.action=='add-question': add_question(root,args.id,load(args.file))
-    if args.action=='publish': publish(root,load(args.file))
+    if args.action=='publish': print(encode(publish(root,load(args.file))))
     if args.action=='lint':
         book=load(root/'course.json');manifest=load(root/'manifest.json')
         validate(book,manifest)

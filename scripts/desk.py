@@ -1,9 +1,13 @@
-import workbench, hashlib
+if __name__ == '__main__':
+    import integrity
+    integrity.guard()
+
+import workbench, hashlib, appearance
 import study, practice, catalog, pages, views, optional_env, threading
 from urllib.parse import urlsplit, parse_qs, urlencode
 lock = threading.Lock()
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
-from http.client import HTTPConnection
+from http.client import HTTPConnection, HTTPException
 from html import escape
 from pathlib import Path
 import json, secrets, subprocess, sys, time, os
@@ -31,13 +35,26 @@ class Catalogue(BaseHTTPRequestHandler):
     def reply(self, body, mime='text/plain', attachment=None):
         if mime=='text/html' and self.server.workspace:
             link=f'<a class="subject-link" href="/subjects">{escape(self.server.raw.parent.name)} ▾</a>'
+            if getattr(self.server,'course_id',None):
+                import workspace
+                active=self.server.raw.parent.name
+                items=''.join(f'<a href="{self.subject_url(n)}">{escape(n)}</a>'
+                              for n in workspace.names(self.server.raw.parents[2]) if n!=active)
+                link=(f'<details class="quick-course"><summary class="subject-link" title="快速切换学科">{escape(active)} ▾</summary>'
+                      f'<div><a href="/study">{escape(active)}　✓</a>{items}<a href="/subjects">管理学科 ↗</a></div></details>')
+                current=' aria-current="page"' if urlsplit(self.path).path=='/overview' else ''
+                body=body.replace('<nav>',f'<nav><a class="overview-link" href="/overview"{current}>学科总览</a>',1)
             body=body.replace('</a><nav>','</a>'+link+'<nav>',1)
         if mime=='text/html' and '</body>' in body:
+            body=appearance.decorate(self.server,body)
             course=hashlib.sha256(str(self.server.manifest.resolve()).encode()).hexdigest()[:20]
+            course=getattr(self.server,'course_id',course)
             script=f'<script defer src="/capture.js" data-scope="{course}" data-course="{escape(self.server.raw.parent.name)}" data-key="{self.server.formkey}"></script>'
             if 'capture' not in workbench.current(self.server.manifest.parent):script=''
             body=body.replace('<body>',f'<body data-course-id="{course}">',1)
             body=body.replace('</body>',script+'</body>') if '</body>' in body else body+script
+        if hasattr(self, 'scope_body'):
+            body = self.scope_body(body, mime)
         data = body if isinstance(body,bytes) else body.encode('utf8')
         self.send_response(200)
         self.send_header('Content-Type', mime if mime.startswith('image/') else mime+'; charset=utf-8')
@@ -46,8 +63,16 @@ class Catalogue(BaseHTTPRequestHandler):
             self.send_header('Content-Disposition', f'attachment; filename="{attachment}"')
         self.send_header('Cache-Control','no-store')
         self.send_header('Content-Security-Policy',"default-src 'none'; img-src 'self'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'")
+        if self.path == '/health':
+            self.send_header('X-Instance', identity(self.server.manifest.parent, self.server.key))
         self.end_headers()
-        self.wfile.write(data)
+        if self.command != 'HEAD':
+            self.wfile.write(data)
+
+    def do_HEAD(self):
+        if urlsplit(self.path).path not in ('/', '/health', '/study', '/home', '/subject', '/settings', '/import'):
+            return self.send_error(404)
+        self.do_GET()
 
     def do_GET(self):
         if self.headers.get('Host') != f'127.0.0.1:{self.server.server_port}':
@@ -56,6 +81,16 @@ class Catalogue(BaseHTTPRequestHandler):
             return self.reply('studywiki')
         path=urlsplit(self.path)
         key=path.path.split('/')[-1]
+        if path.path=='/overview' and getattr(self.server,'course_id',None):
+            return self.reply(appearance.shelf(self.server),'text/html')
+        if path.path in ('/home','/subject'):
+            return self.reply(appearance.page(self.server,path.path=='/subject',parse_qs(path.query)),'text/html')
+        if path.path.startswith('/themes/'):
+            asset=appearance.ASSETS/key
+            mime={'.webp':'image/webp','.svg':'image/svg+xml','.js':'text/javascript'}.get(asset.suffix)
+            if mime and key.isascii() and key.replace('.','').isalnum() and asset.is_file() and asset.resolve().parent==appearance.ASSETS:
+                return self.reply(asset.read_bytes(),mime)
+            return self.send_error(404)
         if path.path in ('/icon32.png', '/icon128.png'):
             asset = Path(__file__).resolve().parents[1] / 'connector' / path.path[1:]
             return self.reply(asset.read_bytes(), 'image/png')
@@ -103,8 +138,8 @@ class Catalogue(BaseHTTPRequestHandler):
                 return self.reply(views.layout('<section>'+escape(str(exc))+'</section>'),'text/html')
         if path.path=='/settings':
             import workspace
-            extra=workspace.preferences(self.server.raw,self.server.formkey,self.server.workspace)
-            return self.reply(views.settings(workbench.panel(self.server.manifest.parent,self.server.formkey,self.server.workspace)+extra),'text/html')
+            extra=workspace.preferences(self.server.raw,self.server.formkey,self.server.workspace,hub=bool(getattr(self,'scope','')))
+            return self.reply(views.settings(appearance.panel(self.server)+workbench.panel(self.server.manifest.parent,self.server.formkey,self.server.workspace)+extra),'text/html')
         if path.path=='/confirm/'+key and key in optional_env.GROUPS:
             return self.reply(views.confirm(key,self.server.formkey),'text/html')
         manifest=self.server.manifest
@@ -136,7 +171,7 @@ class Catalogue(BaseHTTPRequestHandler):
 
     def do_POST(self):
         key=self.path.split('/')[-1]
-        if self.path in ('/conversation','/position','/study-copy','/margins'):
+        if self.path in ('/conversation','/position','/study-copy','/margins','/visit'):
             import conversations
             host=f'127.0.0.1:{self.server.server_port}'
             size=self.headers.get('Content-Length','')
@@ -146,7 +181,9 @@ class Catalogue(BaseHTTPRequestHandler):
             try:
                 data=json.loads(self.rfile.read(int(size)))
                 if not isinstance(data,dict):raise ValueError('请求格式错误')
-                if self.path=='/margins':
+                if self.path=='/visit':
+                    result=appearance.visit(self.server,data.get('topic'))
+                elif self.path=='/margins':
                     import folio
                     result=folio.margins(self.server.manifest.parent,data)
                 elif self.path=='/study-copy':
@@ -160,7 +197,7 @@ class Catalogue(BaseHTTPRequestHandler):
             except (ValueError,OSError,KeyError) as exc:
                 result=dict(error=str(exc) if isinstance(exc,ValueError) else '无法读取对话，请刷新列表')
             return self.reply(json.dumps(result,ensure_ascii=False),'application/json')
-        if self.path in ('/layout','/associate','/answer','/followup','/generate','/create','/switch','/annotate','/workspace','/link','/unlink'):
+        if self.path in ('/appearance','/layout','/associate','/answer','/followup','/generate','/create','/switch','/annotate','/workspace','/link','/unlink','/semester'):
             host=f'127.0.0.1:{self.server.server_port}'
             size=self.headers.get('Content-Length','')
             if self.headers.get('Host')!=host or self.headers.get('Origin')!='http://'+host or not size.isdigit() or not 0<int(size)<=(1000000 if self.path=='/annotate' else 24000):
@@ -169,11 +206,28 @@ class Catalogue(BaseHTTPRequestHandler):
             get=lambda k:fields.get(k,[''])[0]
             if get('token')!=self.server.formkey: return self.send_error(403)
             try:
+                if self.path=='/appearance':
+                    if get('op')=='overview' and getattr(self.server,'course_id',None):
+                        appearance.save_overview(self.server,get('theme'))
+                        return self.reply('ok')
+                    if get('op')=='rename':
+                        try:
+                            appearance.rename_preset(self.server,get('old'),get('name'))
+                        except ValueError as exc:
+                            return self.reply(str(exc))
+                        return self.reply('ok')
+                    appearance.save(self.server,get)
+                    if get('op')=='apply':
+                        return self.reply('ok')
+                    self.send_response(303)
+                    self.send_header('Location','/settings#appearance' if get('op')=='store' else '/subject' if get('scope')=='local' else '/home')
+                    self.end_headers()
+                    return
                 if self.path=='/layout':
                     workbench.update(self.server.manifest.parent,fields,self.server.raw.parents[2] if self.server.workspace else None)
                     self.send_response(303);self.send_header('Location','/settings#workbench');self.end_headers()
                     return
-                if self.path in ('/workspace','/link','/unlink'):
+                if self.path in ('/workspace','/link','/unlink','/semester'):
                     import workspace
                     dest=workspace.configure(self.server.raw,self.server.workspace,self.path,get)
                     self.send_response(303);self.send_header('Location',dest);self.end_headers()
@@ -196,9 +250,13 @@ class Catalogue(BaseHTTPRequestHandler):
                     name=check(get('subject').strip())
                     root=self.server.raw.parents[2]
                     if self.path=='/create':run(root,'create',name)
-                    result=run(root,'serve',name)
+                    if hasattr(self, 'subject_url'):
+                        run(root,'switch',name)
+                        result={'url':self.subject_url(name)}
+                    else:
+                        result=run(root,'serve',name)
                     self.send_response(303)
-                    self.send_header('Location',result['url'])
+                    self.send_header('Location',result['url'].rsplit('/',1)[0]+'/subject' if get('from_home') else result['url'])
                     self.end_headers()
                     return
                 if self.path=='/generate':
@@ -249,60 +307,166 @@ class Catalogue(BaseHTTPRequestHandler):
         finally:self.server.done=True
 
 
-def request(state, stop=False):
+def identity(root, key):
+    return hashlib.sha256((os.path.normcase(str(root.resolve())) + ':' + key).encode()).hexdigest()
+
+
+def request(state, stop=False, *, snapshot=None):
     conn=None
     try:
-        info=json.loads(state.read_text('utf8'))
+        data = state.read_bytes() if snapshot is None else snapshot
+        info=json.loads(data.decode('utf8'))
         port=int(info['port'])
+        if not 1 <= port <= 65535 or not isinstance(info['key'], str) or not info['key']:
+            return None
+        if stop and not request(state, snapshot=data):
+            return None
         conn=HTTPConnection('127.0.0.1',port,timeout=3 if stop else 1)
         if stop:
             conn.request('POST','/stop',headers={'X-Desk':info['key']})
         else:
             conn.request('GET','/health')
-        if conn.getresponse().read()==(b'stopped' if stop else b'studywiki'):
+        response = conn.getresponse()
+        if not stop and not response.getheader('X-Instance') and response.read() == b'studywiki':
+            raise SystemExit('检测到旧版工作台，请先使用原版本确认课程并退出，勿重复启动')
+        if not stop and response.getheader('X-Instance') != identity(state.parent, info['key']):
+            return None
+        if response.status == 200 and response.read()==(b'stopped' if stop else b'studywiki'):
             return f'http://127.0.0.1:{port}/'
-    except (OSError,ValueError,KeyError):
+    except (OSError,ValueError,KeyError,TypeError,HTTPException,OverflowError):
         return None
     finally:
         if conn:
             conn.close()
 
 
-def control(output, action, port, raw, quiet=False):
+def acquire_instance(root, filename='.desk.lock'):
+    """Keep the lock in the server, not its short-lived launcher."""
+    handle = (root / filename).open('a+b')
+    try:
+        handle.seek(0)
+        if os.name == 'nt':
+            import msvcrt
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        handle.close()
+        raise
+    return handle
+
+
+class LocalServer(ThreadingHTTPServer):
+    allow_reuse_address = False
+
+
+def control(output, action, port, raw, quiet=False, *, entry=None):
+    if (entry is None and output.name == 'converted' and output.parent.parent.name == 'subjects'
+            and (output.parent/'subject.json').is_file() and (output.parents[2]/'workspace.json').is_file()):
+        import hub
+        info = hub.control(output.parents[2], 'serve' if action == 'serve' else 'status', output.parent.name)
+        if info['running']:
+            if action == 'stop':
+                raise SystemExit('多个学科共用工作台。退出单科请关闭标签页；关闭整个工作区需确认后使用 hub.py stop --root。')
+            base = info['study_url'].rsplit('/', 1)[0] + '/'
+            if action == 'status':
+                target = urlsplit(base)
+                conn = HTTPConnection('127.0.0.1',target.port,timeout=3)
+                try:
+                    conn.request('HEAD', target.path+'ready')
+                    code = conn.getresponse().status
+                    if code != 204:
+                        raise SystemExit(f'工作台在线，学科路由不可用（HTTP {code}），请检查学科编号和目录。')
+                except (OSError, HTTPException) as exc:
+                    raise SystemExit('工作台在线，无法确认学科状态，请勿重复启动。') from exc
+                finally:
+                    conn.close()
+            if not quiet:
+                print(json.dumps(dict(info, url=base, scope='workspace', hub_url=info['url'])))
+            return base
+        # A legacy standalone instance may still need to be stopped before migration.
+    if action == 'serve':
+        output.mkdir(parents=True, exist_ok=True)
+    if not output.exists():
+        if not quiet:
+            print(json.dumps(dict(running=False, url=None, study_url=None)))
+        return None
+    deadline = time.monotonic() + 12
+    while True:
+        try:
+            guard = acquire_instance(output, '.desk.control.lock')
+            break
+        except OSError as exc:
+            if time.monotonic() >= deadline:
+                raise SystemExit('无法获取工作台控制锁，请稍后检查服务状态和目录权限。') from exc
+            time.sleep(.05)
+    with guard:
+        return _control_locked(output, action, port, raw, quiet, entry)
+
+
+def _control_locked(output, action, port, raw, quiet, entry):
     state=output/'.desk.json'
-    url=request(state)
+    try:
+        previous = state.read_bytes()
+    except OSError:
+        previous = None
+    url=request(state, snapshot=previous) if previous else None
+    if not url:
+        try:
+            acquire_instance(output).close()
+        except OSError as exc:
+            raise SystemExit('工作台实例锁不可用，服务状态未知。请稍后检查状态和目录权限。') from exc
     if action=='serve' and not url:
-        output.mkdir(parents=True,exist_ok=True)
         with (output/'desk.log').open('ab') as log:
-            subprocess.Popen([sys.executable,__file__,str(output),str(port),str(raw)],stdin=subprocess.DEVNULL,
+            process = subprocess.Popen([sys.executable,entry or __file__,str(output),str(port),str(raw)],stdin=subprocess.DEVNULL,
                 stdout=log,stderr=log,start_new_session=os.name!='nt',
                 creationflags=subprocess.CREATE_NO_WINDOW if os.name=='nt' else 0)
-        for _ in range(60):
+        threading.Thread(target=process.wait, daemon=True).start()
+        # A crashed service can leave a port that now belongs to a slow listener.
+        # Probe only a newly published instance during startup.
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
             time.sleep(.1)
-            url=request(state)
+            try:
+                published = state.read_bytes()
+            except OSError:
+                continue
+            if published == previous:
+                continue
+            url=request(state, snapshot=published)
             if url:
                 break
+            if process.poll() is not None:
+                break
         if not url:
-            raise SystemExit('服务未启动，请查看 desk.log')
+            raise SystemExit(f'工作台未通过启动检查，请检查 {output / "desk.log"}，请勿修改源码。')
     if action=='stop' and url:
-        if not request(state,True):
+        if not request(state,True,snapshot=previous):
             raise SystemExit('服务未确认停止')
-        for _ in range(30):
+        for _ in range(60):
             time.sleep(.05)
             if not state.exists():
+                try:
+                    acquire_instance(output).close()
+                except OSError:
+                    continue
                 break
+        else:
+            raise SystemExit('工作台已收到停止请求，尚未确认退出。')
         url=request(state)
-    if not quiet:print(json.dumps(dict(running=bool(url),url=url)))
+    if not quiet:print(json.dumps(dict(running=bool(url),url=url,study_url=url+'study' if url else None)))
     return url
 
 
 if __name__=='__main__':
     root=Path(sys.argv[1])
     state=root/'.desk.json'
+    instance_lock = acquire_instance(root)
     try:
-        local=ThreadingHTTPServer(('127.0.0.1',int(sys.argv[2])),Catalogue)
+        local=LocalServer(('127.0.0.1',int(sys.argv[2])),Catalogue)
     except OSError:
-        local=ThreadingHTTPServer(('127.0.0.1',0),Catalogue)
+        local=LocalServer(('127.0.0.1',0),Catalogue)
     with local as server:
         server.raw=Path(sys.argv[3])
         server.workspace=(server.raw.name=='raw' and server.raw.parent.parent.name=='subjects' and (server.raw.parent/'subject.json').is_file() and (server.raw.parents[2]/'workspace.json').is_file())
@@ -313,7 +477,9 @@ if __name__=='__main__':
         server.timeout=.25
         server.done=False
         server.key=secrets.token_hex(24)
-        state.write_text(json.dumps(dict(port=server.server_port,key=server.key)),'utf8')
+        pending = state.with_suffix('.tmp')
+        pending.write_text(json.dumps(dict(pid=os.getpid(),port=server.server_port,key=server.key)),'utf8')
+        pending.replace(state)
         try:
             while not server.done:
                 server.handle_request()

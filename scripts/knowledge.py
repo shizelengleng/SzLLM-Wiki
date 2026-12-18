@@ -22,6 +22,14 @@ def validate(t,sources,ids):
             if not isinstance(v,dict) or type(v.get('page')) is not int or not 1<=v['page']<=sources.get((v.get('source'),v.get('sha256')),0):raise ValueError('资料版本或定位无效 '+k)
         if r['kind']=='原文' and (not r.get('quote','').strip() or r['quote']+'[@'+k+']' not in t['body']):raise ValueError('引文须紧邻标注并逐字一致 '+k)
         if r['kind']=='推导' and not r.get('premise','').strip():raise ValueError('请说明推导前提 '+k)
+    if 'preview' in t:
+        card=t['preview']
+        if not isinstance(card,dict) or any(not isinstance(card.get(k),str) or not card[k].strip()
+                                            for k in ('definition','condition','example')):
+            raise ValueError('术语卡缺少定义、条件或示例 '+t['id'])
+        names=card.get('aliases',[])
+        if not isinstance(names,list) or any(not isinstance(w,str) or w.strip()!=w or not 2<=len(w)<=40 for w in names):
+            raise ValueError('术语别名无效 '+t['id'])
     for key in ('chapter','summary'):
         if not isinstance(t.get(key,''),str):raise ValueError(key+' 应为文本')
     if not isinstance(t.get('links',{}),dict):raise ValueError('links 应为对象')
@@ -404,7 +412,7 @@ def graph_view(book, current, anchor, local):
                 neighbor=target if topic==current else topic
                 if neighbor.get('summary'):
                     preview=(f'<details class="relation-preview"><summary>回顾{e(neighbor["title"])}</summary>'
-                             f'<p>{e(neighbor["summary"])}</p></details>')
+                             f'<p>{e(neighbor.get("preview",{}).get("definition",neighbor["summary"]))}</p></details>')
             rows.append(f'<li><span class="map-relation">{e(relation)} <span aria-hidden="true">→</span></span>'
                         f'{anchor(target)}{preview}</li>')
         rows.append('</ul></li>')
@@ -415,30 +423,81 @@ def graph_view(book, current, anchor, local):
     return ''.join(out)
 
 
-def chapter_html(html,topics):
+def chapter_html(html,topics,manifest=()):
     # Keep the sidebar and chapter navigation outside the preview scope.
     before,sep,body=html.partition('<section class="chapter-section"')
     if not sep:return html
-    return before+term_previews(sep+body,topics)
+    return before+term_previews(sep+body,topics,manifest)
 
 
-def term_previews(html,topics):
+def term_sources(topic,index):
+    refs=[ref for row in topic.get('evidence',{}).values() for ref in row['refs']]
+    label='词条依据' if refs else '相关资料'
+    if not refs:
+        refs=[dict(source=topic.get('source',''),sha256=topic.get('sha256'),page=n)
+              for n in topic.get('pages',[])]
+    groups={}
+    for ref in refs:
+        groups.setdefault((ref['source'],ref.get('sha256')),{})[ref['page']]=None
+    if not groups:return e(topic.get('source',''))
+    out=[f'<b>{label}</b>']
+    for (name,digest),pages in groups.items():
+        entry=index.get((name,digest)) if digest else None
+        unit='块' if name.lower().endswith('.docx') else '页'
+        label_name=re.sub(r'(?i)(?:[.](?:pdf|docx|txt|pptx?))+$','',name)
+        label_name=re.sub(r'_[(].*?[)]_[(].*[)]$','',label_name)
+        out.append(f'<div class="term-ref"><span title="{e(name)}">{e(label_name or name)}</span>')
+        for n in pages:
+            if type(n) is not int or n<1:continue
+            text=f'第 {n} {unit}'
+            if entry and n<=entry[1]:
+                out.append(f'<a href="/read/{entry[0]}?n={n}" target="_blank" rel="noopener">{text} ↗</a> ')
+            else:out.append(text+' ')
+        out.append('</div>')
+    return ''.join(out)
+
+
+def term_details(topic,catalog):
+    card=topic.get('preview')
+    if not card:return ''
+    links=[]
+    for key in topic.get('links',{}):
+        if key in catalog:
+            links.append(f'<a href="/study?topic={e(key)}">{e(catalog[key]["title"])}</a>')
+    more=(f'<details class="term-more"><summary>关联阅读 · {len(links)}</summary>'
+          +''.join(links)+'</details>') if links else ''
+    return (f'<div class="term-detail">'+''.join(f'<div>{e(line)}</div>' for line in card["condition"].splitlines())+
+            f'<div class="term-example"><b>例</b>{e(card["example"])}</div>{more}</div>')
+
+
+def term_previews(html,topics,manifest=(),current=None):
+    index={(m['source'],m.get('sha256')):(i,m.get('units',0)) for i,m in enumerate(manifest)}
+    templates={}
     catalog={t['id']:t for t in topics}
     seen=set()
     def preview(match):
         topic=catalog.get(match[2])
         if match[0].endswith("打开知识点与资料依据</a>"):return match[0]
-        if not topic or match[1] in seen or not topic.get('summary'):return match[0]
+        if not topic or match[1] in seen or not (topic.get('summary') or topic.get('preview')):return match[0]
         seen.add(match[1])
+        summary=topic.get('preview',{}).get('definition',topic.get('summary',''))
+        if match[2] not in templates:
+            templates[match[2]]=f'<template id="sources-{match[2]}">{term_details(topic,catalog)}<footer>{term_sources(topic,index)}</footer></template>'
         return (match[0]+f'<button class="term-peek" type="button" aria-haspopup="dialog" '
                 f'aria-label="预览{e(topic["title"])}" data-name="{e(topic["title"])}" '
-                f'data-summary="{e(topic["summary"])}" data-source="{e(topic.get("source",""))}">'
+                f'data-summary="{e(summary)}" data-sources="sources-{match[2]}">'
                 '<svg aria-hidden="true" width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="3" width="16" height="14" rx="3"/><path d="M7 3v14m3-9h5m-5 4h3"/></svg></button>')
     html=re.sub(r'<a href="(/study\?topic=([a-z0-9-]+)(?:#[^"]*)?)">[^<]+</a>',preview,html)
+    if current and current.get('preview'):
+        key=current['id']
+        href=f'/study?topic={key}'
+        if href not in seen:
+            opener=preview((f'<a hidden href="{href}"></a>',href,key))
+            html=opener.replace('class="term-peek"', 'class="term-peek term-self"').replace('</button>','词条速览</button>')+html
     if not seen:return html
-    return html+'''<dialog class="term-sheet" aria-labelledby="term-title">
+    return html+''.join(templates.values())+'''<dialog class="term-sheet" aria-labelledby="term-title">
     <form method="dialog"><button aria-label="关闭预览">×</button></form>
-    <small>知识点速览</small><a id="term-title"></a><p></p><footer></footer>
+    <small>知识点速览</small><a id="term-title"></a><p></p><div class="term-body"></div>
     <a class="term-open">阅读对应小节 →</a></dialog>
     <script src="/term-preview.js"></script>'''
 
@@ -486,7 +545,7 @@ def wiki(root,book,t,manifest,order,latest,token,get):
             if any(q['origin'] == '原题' for q in x['questions']):
                 out += f' · <a href="/study?bank=original&amp;scope={key}">本节原题</a>'
             out += '</section>'
-        return (chapter_html(out,topics) if enabled else out),True
+        return (chapter_html(out,topics,manifest) if enabled else out),True
     if view == 'quick':
         return out + quick_view(root, book, anchor), True
     if view == 'graph':
@@ -509,7 +568,7 @@ def wiki(root,book,t,manifest,order,latest,token,get):
         rail='<div class="lesson-rail"><b>本页目录</b>'+nav+'</div>'
         out=out.replace('</aside><div class="prose">','</aside>'+rail+'<div class="prose">',1)
     lesson=reading.link_terms(lesson,terms,t["id"])
-    out+=term_previews(lesson,topics) if enabled else lesson
+    out+=term_previews(lesson,topics,manifest,t) if enabled else lesson
     import workbench, figures
     if 'figures' in workbench.current(root):out+=figures.panel(root,t['id'])
     if personal and evidence:evidence='<small>下列出处对应发布稿，个人修改须重新核对。</small>'+evidence

@@ -20,11 +20,13 @@ setTimeout(updateFeedback,3000);
 
 // Keep the current answer and reading position while checking a citation.
 document.addEventListener('click', async event => {
-  const link = event.target.closest('a[href^="/read/"]');
-  if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  const link = event.target.closest('a[href]');
+  if (!link || link.closest('.peek') || event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  const reader = new URL('read/', location.href);
+  if (link.origin !== reader.origin || !link.pathname.startsWith(reader.pathname)) return;
   event.preventDefault();
   document.querySelector('.peek')?.remove();
-  const split = link.closest('.reading') && matchMedia('(min-width: 960px)').matches;
+  const split = !link.closest('dialog') && link.closest('.reading') && matchMedia('(min-width: 960px)').matches;
   const panel = document.createElement(split ? 'aside' : 'dialog');
   panel.className = 'peek';
   panel.setAttribute('aria-label','原页预览');
@@ -151,6 +153,7 @@ if (content && notebook) {
         // Keep unrelated drafts in the notebook intact.
         const drafts=new Map([...notebook.querySelectorAll('textarea')].filter(el=>el.value!==el.defaultValue).map(el=>[(el.form.elements.id?.value||'')+el.name,el.value]));
         notebook.replaceChildren(...fresh.childNodes);
+        notebook.querySelectorAll('form').forEach(bindNotebookDraft);
         for(const el of notebook.querySelectorAll('textarea')){
           const key=(el.form.elements.id?.value||'')+el.name;
           if(drafts.has(key) && (!mark || el.form.elements.id?.value!==body.get('id'))) el.value=drafts.get(key);
@@ -210,8 +213,8 @@ if (content && notebook) {
     const old=load(key), fields=form.elements;
     if(old.id){
       fields.id.value=old.id;
-      for(const el of form.querySelectorAll('[name=answer]')){
-        if(el.type==='text')el.value=old.answers[0]||'';
+      for(const [index,el] of form.querySelectorAll('[name=answer]').entries()){
+        if(el.type==='text' || el.type==='textarea')el.value=old.answers[index]??'';
         else el.checked=old.answers.includes(el.value);
       }
       fields.note.value=old.note;
@@ -219,8 +222,8 @@ if (content && notebook) {
       fields.assisted.value=old.assisted;
     }
     function persist(){
-      const answers=new FormData(form).getAll('answer').filter(Boolean);
-      if(answers.length || fields.note.value || fields.uncertain.checked || fields.assisted.value==='1'){
+      const answers=new FormData(form).getAll('answer');
+      if(answers.some(Boolean) || fields.note.value || fields.uncertain.checked || fields.assisted.value==='1'){
         save(key,{answers,id:fields.id.value,note:fields.note.value,unsure:fields.uncertain.checked,assisted:fields.assisted.value});
       }else sessionStorage.removeItem(key);
       onChange?.();
@@ -230,7 +233,7 @@ if (content && notebook) {
     const hint=form.querySelector('details');
     hint.addEventListener('toggle',()=>{if(hint.open){fields.assisted.value='1';persist();}});
   }
-  const main=document.querySelector('form[action="/answer"]');
+  const main=document.querySelector('section.exam form');
   if(main)protect(main,prefix+'question.'+main.elements.key.value);
   for(const panel of document.querySelectorAll('.study-slot')){
     const name=prefix+panel.dataset.layout+'.'+panel.dataset.slot;
@@ -253,7 +256,7 @@ if (content && notebook) {
       if(!key){body.textContent='这一节还没有练习。';return;}
       body.textContent='正在加载…';
       try{
-        const res=await fetch('/study?q='+encodeURIComponent(key));
+        const res=await fetch('study?q='+encodeURIComponent(key));
         const doc=new DOMParser().parseFromString(await res.text(),'text/html');
         if(ticket!==seq)return;
         const section=doc.querySelector('section.exam');
@@ -280,9 +283,10 @@ if (content && notebook) {
 })();
 
 // Restore unsent notebook and Markdown edits only against the same source version.
-for(const form of document.querySelectorAll('#notes form,#edit form')){
+document.querySelectorAll('#notes form,#edit form').forEach(bindNotebookDraft);
+function bindNotebookDraft(form){
   const fields=[...form.querySelectorAll('textarea')];
-  if(!fields.length)continue;
+  if(!fields.length)return;
   const key=['notebook',document.body.dataset.courseId,form.elements.topic.value,form.elements.revision.value,form.elements.id?.value||fields[0].name].join('.');
   const previous=JSON.parse(sessionStorage.getItem(key)||'null');
   if(previous){
@@ -325,4 +329,55 @@ for (const lesson of document.querySelectorAll('figure.lesson')) {
     show();
   });
   show();lesson.hidden = false;
+}
+
+for (const index of document.querySelectorAll('.course-index')) {
+  const tools = index.querySelector('.index-tools');
+  const input = tools.querySelector('input');
+  const chapter = tools.querySelector('select');
+  const buttons = [...tools.querySelectorAll('[data-filter]')];
+  const empty = index.querySelector('.index-empty');
+  const normalize = s => s.normalize('NFKC').toLowerCase();
+  const rows = [...index.querySelectorAll('.chapter')].map(row => ({
+    row, text: normalize(row.dataset.chapter + ' ' + row.querySelector('a').textContent)
+  }));
+  const map=document.createElement('nav');
+  map.className='unit-map';
+  map.setAttribute('aria-label','知识点定位');
+  if (rows.length>4 && rows.length<=200) {
+    for (const item of rows) {
+      const a=document.createElement('a');
+      a.href='#'+item.row.id;
+      a.title=item.row.querySelector('a').textContent;
+      a.setAttribute('aria-label',a.title);
+      a.dataset.state=item.row.dataset.progress;
+      item.jump=a;
+      map.append(a);
+    }
+    tools.after(map);
+  }
+  let state = 'all';
+  function update() {
+    const terms = normalize(input.value).trim().split(/\s+/);
+    let count = 0;
+    for (const {row,text,jump} of rows) {
+      row.hidden = Boolean((chapter?.value && row.dataset.chapter !== chapter.value) ||
+        (state !== 'all' && row.dataset.progress !== state) ||
+        !terms.every(term => text.includes(term)));
+      if (jump) jump.hidden=row.hidden;
+      if (!row.hidden) count++;
+    }
+    for (const b of buttons) b.setAttribute('aria-pressed',String(b.dataset.filter === state));
+    tools.querySelector('output').textContent = count + ' / ' + rows.length + ' 节';
+    empty.hidden = count !== 0;
+  }
+  input.addEventListener('input',update);
+  chapter?.addEventListener('change',update);
+  for (const b of buttons) b.addEventListener('click', () => {state=b.dataset.filter;update();});
+  empty.querySelector('button').addEventListener('click', () => {
+    input.value=''; if (chapter) chapter.value=''; state='all'; update(); input.focus();
+  });
+  window.addEventListener('pageshow',update);
+  tools.hidden=false;
+  update();
 }

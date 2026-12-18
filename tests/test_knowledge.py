@@ -11,6 +11,8 @@ class WikiTest(unittest.TestCase):
         self.refs=[dict(source=self.t['source'],sha256=self.t['sha256'],units=103),dict(source='讲义.pdf',sha256='b'*64,units=1,folder='extra')]
         records.write(self.root/'manifest.json',self.refs)
         records.save(self.root/'extra'/'blocks.jsonl',study.encode(dict(number=1,method='native',text='栈的定义。')))
+        from test_alignment import approve
+        approve(self.root, [t['title'] for t in self.book['topics']])
         study.publish(self.root,self.book)
     def change(self,op,**kw):
         fields=dict(topic=self.t['id'],op=op,revision=kb.digest(kb.read(self.root,self.t)))

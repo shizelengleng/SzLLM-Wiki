@@ -45,6 +45,34 @@ class Journal(unittest.TestCase):
         rows=self.draft();self.assertEqual(len(rows),8);self.assertEqual(rows[0]['kind'],'note');self.assertTrue(rows[-1]['truncated'])
         journal.apply(self.root,self.file);self.assertEqual(len(self.draft()),4)
 
+    def test_profile_evidence(self):
+        query={'profile':['1']}
+        before=(self.root/'course.json').read_bytes()
+        records.write(self.root/'notes/queue.json',dict(notes=[dict(id='abc',quote='队首',note='我的注释')]))
+        self.draft()
+        journal.apply(self.root,self.file)
+        page=journal.page(self.root,query,'token')
+        self.assertIn(self.key+'#turn-1',page)
+        self.assertIn('我的注释',page)
+        self.assertIn('Agent 观察',page)
+        notes=journal.page(self.root,dict(query,topic=['queue']),'token')
+        self.assertNotIn(self.key,notes)
+        journal.associate(self.root,dict(topic='queue',id=self.key).get)
+        turns=journal.page(self.root,dict(query,kind=['turn']),'token')
+        self.assertNotIn('独立试做',turns)
+        self.assertNotIn('我的注释',turns)
+        self.assertEqual(before,(self.root/'course.json').read_bytes())
+
+    def test_profile_paging(self):
+        self.data['turns']+=[dict(question='题目'+str(i),answer='回答') for i in range(12)]
+        conversations.request(self.root,self.data)
+        page=journal.page(self.root,{'profile':['1']},'token')
+        self.assertIn('下一页',page)
+        self.assertEqual(page.count('回看答疑'),12)
+        page=journal.page(self.root,{'profile':['1'],'start':['12']},'token')
+        self.assertIn('上一页',page)
+        self.assertEqual(page.count('回看答疑'),1)
+
     def test_search(self):
         self.assertIn(self.key,journal.page(self.root,{'q':['第一轮']},'token'))
         self.assertNotIn(self.key,journal.page(self.root,{'topic':['queue']},'token'))
@@ -62,6 +90,8 @@ class Journal(unittest.TestCase):
         import study,agent,practice,adaptive
         book=records.load(Path(__file__).resolve().parents[1]/'examples/stack-queue.json');t=book['topics'][0]
         records.write(self.root/'manifest.json',[dict(source=t['source'],sha256=t['sha256'],units=103)])
+        from test_alignment import approve
+        approve(self.root, [t['title'] for t in book['topics']])
         study.publish(self.root,book)
         self.draft();entry=records.load(self.file)[0];entry.update(topic='stack',verify=True)
         records.write(self.file,[entry]);journal.apply(self.root,self.file)

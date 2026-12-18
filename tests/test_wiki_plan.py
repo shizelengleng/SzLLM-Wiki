@@ -16,6 +16,16 @@ class PlanTests(unittest.TestCase):
         records.write(self.root/'course.json', dict(topics=[dict(id='limit', body='极限')]))
         self.prefs = dict(scope='全部资料', granularity='细致', depth='教材')
 
+    def test_reverse(self):
+        source=dict(sha256='a',units=3)
+        data=dict(sources={'书':dict(sha256='a',sections=[
+            dict(location='第3页',status='跳过',reason='空白')])})
+        refs=[dict(source='书',sha256='a',page=1),dict(source='书',sha256='old',page=2)]
+        topics={'t':dict(evidence={'e':dict(refs=refs)})}
+        result=plan.reverse({'书':source},topics,data)
+        self.assertEqual((result['cited'],result['exceptions']),(1,1))
+        self.assertEqual([r['page'] for r in result['review']],[2])
+
     def ready(self):
         r = self.root
         plan.sync(r, self.prefs)

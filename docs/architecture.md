@@ -1,4 +1,7 @@
-# SzLLM-Wiki 1.0 技术文档
+# SzLLM-Wiki 1.1 候选版技术文档
+
+建课确认由 alignment.json 按资料版本保存三轮提案。蓝图随 wiki 提案一起版本化。发布前在课程写锁内校验；整课 publish 和增量 commit 共用检查。自主加练、批改与阅读不重新触发建课。该记录依赖宿主诚实转述，不是身份认证。不得把私有回复放进公开快照。
+
 
 [返回首页](../README.md) · [部署](deployment.md) · [Agent 工作约定](../SKILL.md)
 

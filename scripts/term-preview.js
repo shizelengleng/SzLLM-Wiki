@@ -4,13 +4,14 @@
         const link=btn.previousElementSibling;
         box.querySelector('#term-title').textContent=btn.dataset.name;
         box.querySelector('p').textContent=btn.dataset.summary;
-        box.querySelector('footer').textContent=btn.dataset.source;
-        box.querySelectorAll('a').forEach(a=>a.href=link.href);
+        box.querySelector('.term-body').replaceChildren(document.getElementById(btn.dataset.sources).content.cloneNode(true));
+        box.querySelectorAll('#term-title,.term-open').forEach(a=>a.href=link.href);
         box.querySelector('.term-open').textContent=link.hash?'阅读对应小节 →':'阅读完整词条 →';
+        box.querySelector('.term-open').hidden=btn.classList.contains('term-self');
         box.showModal();
         box.scrollTop=0;
         box.onclose=()=>btn.focus({preventScroll:true});
-        for(const a of box.querySelectorAll('a'))a.onclick=event=>{
+        for(const a of box.querySelectorAll('#term-title,.term-open,.term-detail a'))a.onclick=event=>{
           if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
           box.close();
           history.replaceState({...history.state,termReturn:{

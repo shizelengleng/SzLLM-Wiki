@@ -11,6 +11,8 @@ class CourseTest(unittest.TestCase):
         self.root=Path(d.name);self.book=study.load(ROOT/'examples/stack-queue.json')
         t=self.book['topics'][0]
         study.save(self.root/'manifest.json',study.encode([dict(source=t['source'],sha256=t['sha256'],units=103)]))
+        from test_alignment import approve
+        approve(self.root, [t['title'] for t in self.book['topics']])
         study.publish(self.root,self.book)
         self.keys=[k for k,t,q in study.items(self.book)]
     def test_import_revised_topic_preserves_keys(self):
@@ -19,6 +21,8 @@ class CourseTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             dest=Path(directory)
             (dest/'manifest.json').write_bytes((self.root/'manifest.json').read_bytes())
+            from test_alignment import approve
+            approve(dest, [t['title'] for t in self.book['topics']])
             study.publish(dest,self.book)
             topic['version_body']='外部的错误版本'
             study.publish(dest,self.book)
@@ -32,6 +36,16 @@ class CourseTest(unittest.TestCase):
         self.assertFalse(practice.written_response(dict(q,parts=[{},{}])))
         self.assertFalse(practice.written_response(dict(q,options=['甲','乙'])))
 
+    def test_directory_filters(self):
+        t=self.book['topics'][0]
+        t['chapter']='第一章 & 栈'
+        study.publish(self.root,self.book)
+        page=practice.practice(self.root,{},'token')
+        self.assertIn('data-progress="new" data-chapter="第一章 &amp; 栈"',page)
+        self.assertIn('class="index-tools" hidden',page)
+        study.submit(self.root,self.keys[0],'a'*32,['312'],'sure','',False)
+        self.assertIn('data-progress="started"',practice.practice(self.root,{},'token'))
+
     def test_assessment_batch(self):
         import agent, records
         t=self.book['topics'][0]
@@ -41,18 +55,20 @@ class CourseTest(unittest.TestCase):
                 origin='AI生成',basis=t['pages'][0],page=t['pages'][0],hint='提示',probe='追问',explain='讲解'))
         study.publish(self.root,self.book)
         keys=[k for k,_,q in study.items(self.book) if q['id'].startswith('seed-')]
-        for i,k in enumerate(keys[:4]+keys[:1]):
+        for i,k in enumerate(keys[:2]+keys[:1]):
             study.submit(self.root,k,f'{i:032x}',['1'],'sure','',False)
         def request(ident):study.request_question(self.root,t['id'],'自适应',ident)
         with self.assertRaises(ValueError):request(token)
         study.submit(self.root,keys[-1],'c'*32,['2'],'sure','把下标当作长度',False)
+        html=practice.practice(self.root,{'bank':['ai'],'scope':[t['id']]},token)
+        self.assertIn('申请自适应测评',html)
         request(token);request('d'*32)
         for i in range(8):
             study.submit(self.root,keys[0],f'{100+i:032x}',['1'],'sure','',False)
         self.assertEqual(len(study.requests_for_agent(self.root)),1)
         task=agent.next_task(self.root)
         self.assertEqual(task['student_state']['strategy'],'巩固')
-        self.assertEqual(len(task['attempts']),5)
+        self.assertEqual(len(task['attempts']),3)
         missed=next(attempt for attempt in task['attempts'] if attempt['stem']=='题目4')
         self.assertEqual((missed['answer'],missed['standard'],missed['outcome']),(['2'],['1'],'答错'))
         self.assertEqual(missed['reasoning'],'把下标当作长度')
@@ -113,7 +129,9 @@ class CourseTest(unittest.TestCase):
         for i,ans in enumerate(['03','-1','三个'],2):
             study.submit(self.root,next(k for k in self.keys if k.startswith('length-')),str(i)*32,[ans],'sure','',False)
         self.assertEqual([r['payload']['result'] for r in study.history(self.root)],['correct','correct','wrong','review'])
-        self.assertIn('再练一次 · 2',practice.practice(self.root,{},'x'))
+        home=practice.practice(self.root,{},'x')
+        self.assertIn('待重练 1',home)
+        self.assertIn('待讲评 1',home)
     def test_source_version(self):
         self.book['topics'][0]['sha256']='different'
         with self.assertRaises(ValueError):study.publish(self.root,self.book)

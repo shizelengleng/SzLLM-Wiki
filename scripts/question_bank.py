@@ -38,7 +38,140 @@ def prepare(root,source):
     book=records.load(root/'course.json') if (root/'course.json').exists() else {'topics':[]}
     path=root/'drafts'/('paper-'+digest(source,row['sha256'])+'.json')
     if not path.exists():records.write(path,dict(kind='paper',source=source,sha256=row['sha256'],title=source,questions=[]))
-    return dict(file=str(path),pages=row['units'],topics={t['id']:t['title'] for t in book['topics']},instruction='按 references/questions.md 逐页读原卷。依次填写 number、page、stem、options、topic。缺答案或归属时保留待核对题。用 commit 提交。')
+    return dict(file=str(path),pages=row['units'],topics={t['id']:t['title'] for t in book['topics']},instruction='按 references/questions.md 逐页读原卷。依次填写 number、page、stem、options、topic、source_type、question_type，按依据记录 source_kind、provided_by、source_note、answer_kind。确认同题后用 also_seen 追加出处。缺答案或归属时保留待核对题。用 commit 提交。')
+
+
+PROVENANCE = {
+    'source_kind': ('教材', '教师资料', '历年试卷', '作业', '题集', '其他'),
+    'provided_by': ('教师', '学生', '其他'),
+}
+ANSWERS = ('教师参考答案','教材参考答案','官方参考答案','AI参考解答','其他参考答案')
+LABELS = ('answer_kind','source_type','question_type','source_note',*PROVENANCE)
+
+
+def validate_labels(row):
+    for field in LABELS:
+        if field not in row:
+            continue
+        value = row[field]
+        if row.get('origin') == 'AI生成' and field not in ('question_type','answer_kind'):
+            raise ValueError('生成题不能填写原题字段 '+field)
+        if not isinstance(value,str) or not value.strip():
+            raise ValueError(field+' 应为非空文本')
+        if field=='answer_kind' and (value not in ANSWERS or
+                (row['origin']=='AI生成' and value!='AI参考解答')):
+            raise ValueError('请核实答案来源，AI生成题只能标 AI参考解答')
+        if field in PROVENANCE and value not in PROVENANCE[field]:
+            raise ValueError(field+' 可选 '+ '、'.join(PROVENANCE[field])+'，未知请省略')
+
+
+def validate_locations(row, paper, manifest):
+    refs = row.get('also_seen', [])
+    if not isinstance(refs,list) or (refs and row['origin']!='原题'):
+        raise ValueError('仅原题可追加出处数组')
+    seen = {(paper['source'],row['page'],row['number'])}
+    for ref in refs:
+        required = {'source','sha256','page','number'}
+        if (not isinstance(ref,dict) or not required <= ref.keys()
+                or ref.keys()-required-set(PROVENANCE)-{'source_type','source_note'}
+                or any(not isinstance(ref[k],str) or not ref[k].strip() for k in required-{'page'})):
+            raise ValueError('补充出处需提供文件、版本、页码和文本题号')
+        check_page(manifest,ref['source'],ref['sha256'],ref['page'])
+        validate_labels(ref)
+        key = (ref['source'],ref['page'],ref['number'].strip())
+        if key in seen:
+            raise ValueError('重复出处')
+        seen.add(key)
+
+
+def preserves_entry(prior, row):
+    refs = prior.get('also_seen',[])
+    return (row.get('also_seen',[])[:len(refs)] == refs
+            and all(k in row and row[k]==v for k,v in prior.items() if k!='also_seen')
+            and set(row)-set(prior) <= set(LABELS)|{'also_seen'})
+
+
+def cross_source_candidates(book):
+    groups = {}
+    for topic in book['topics']:
+        for q in topic.get('questions',[]):
+            if q['origin']!='原题' or not q.get('stem') or not q.get('page'):
+                continue
+            key = (re.sub(r'\s+', ' ', q['stem']).strip(),tuple(sorted(q.get('options',[]))))
+            groups.setdefault(key,[]).append(dict(question=q['id'],source=q.get('source',topic.get('source')),page=q['page']))
+    return [rows for rows in groups.values() if len({r['source'] for r in rows})>1]
+
+
+def type_report(book):
+    from collections import Counter
+    totals = {name:Counter() for name in ('原题','改编','AI生成')}
+    answers = Counter()
+    extra_locations = 0
+    by_source = {}
+    mapping = Counter()
+    origins = Counter()
+    gaps = []
+
+    def counts(name):
+        return by_source.setdefault(name,dict(published=0,pending=0,additional=0))
+
+    def track(row, location, pending=False):
+        origin = row['origin']
+        if origin not in ('原题','改编'):
+            return
+        if any(k not in row for k in PROVENANCE):
+            gaps.append(dict(location,origin=origin,pending=pending,
+                             missing=[k for k in PROVENANCE if k not in row]))
+        if not pending:
+            origins[origin,row.get('source_kind','待核实'),row.get('provided_by','待核实')] += 1
+
+    missing = []
+    indexed = set()
+    pending = 0
+    for paper in book.get('papers',{}).values():
+        for row in paper['entries']:
+            if row['origin']=='原题':
+                counts(paper['source'])['pending' if row.get('pending') else 'published'] += 1
+                for loc in row.get('also_seen',[]):
+                    counts(loc['source'])['additional'] += 1
+            if row.get('question'):
+                indexed.add(row['question'])
+            if row.get('pending'):
+                pending += 1
+            origin = row['origin']
+            track(row,dict(source=paper['source'],page=row['page'],number=row['number']),bool(row.get('pending')))
+            kind = row.get('question_type')
+            source = row.get('source_type')
+            if origin == '原题' and (not kind or not source):
+                missing.append(dict(source=paper['source'],page=row['page'],number=row['number']))
+            if row.get('pending'):
+                continue
+            answers[row.get('answer_kind','待核实')] += 1
+            extra_locations += len(row.get('also_seen',[]))
+            totals[origin][kind or '未登记'] += 1
+            if origin in ('原题','改编'):
+                mapping[origin,source or '未登记',kind or '未登记'] += 1
+    for topic in book['topics']:
+        for q in topic.get('questions',[]):
+            if q['id'] in indexed:
+                continue
+            if q['origin']=='原题':
+                name=q.get('source',topic.get('source','待核实'))
+                counts(name)['published']+=1
+            track(q,dict(topic=topic['id'],question=q['id']))
+            answers['待核实'] += 1
+            totals[q['origin']]['未登记'] += 1
+            if q['origin'] == '原题':
+                missing.append(dict(topic=topic['id'],question=q['id']))
+    candidates = cross_source_candidates(book)
+    return dict(originals_by_source=by_source,answer_sources=dict(answers),extra_locations=extra_locations,
+                candidate_groups=len(candidates),candidate_preview=candidates[:5],published={k:dict(v) for k,v in totals.items()},pending=pending,
+                mapping=[dict(origin=o,source_type=a,question_type=b,count=n)
+                         for (o,a,b),n in sorted(mapping.items())],
+                provenance=[dict(origin=o,source_kind=k,provided_by=b,count=n)
+                            for (o,k,b),n in sorted(origins.items())],
+                provenance_gaps=len(gaps),provenance_preview=gaps[:5],
+                missing_originals=len(missing),preview=missing[:5])
 
 
 def merge(book,d,manifest,default_topic=None):
@@ -75,6 +208,22 @@ def merge(book,d,manifest,default_topic=None):
         if score is not None and (type(score) not in (float,int) or not math.isfinite(score) or score<0):raise ValueError('分值无效')
         row=dict(number=number,page=page,stem=stem,options=opts,score=score,topic=tid,topics=extra,origin=origin)
         prior=by_number.get(number)
+        for field in LABELS:
+            if field in raw:
+                value = raw[field]
+                row[field] = value.strip() if isinstance(value,str) else value
+            elif origin=='AI生成' and field not in ('question_type','answer_kind'):
+                continue
+            elif prior and field in prior and prior['origin']==origin:
+                row[field]=prior[field]
+            elif field in PROVENANCE and field in d:
+                row[field]=d[field]
+        if 'also_seen' in raw:
+            row['also_seen']=raw['also_seen']
+        elif prior and 'also_seen' in prior and origin=='原题':
+            row['also_seen']=prior['also_seen']
+        validate_locations(row,index,manifest)
+        validate_labels(row)
         if prior and prior.get('question') and any(prior[k]!=row[k] for k in ('page','stem','options','origin')):
             raise ValueError('题号 '+number+' 已有不同内容，请核对原卷')
         reason=raw.get('pending','')
@@ -94,11 +243,16 @@ def merge(book,d,manifest,default_topic=None):
             row['question']=q['id']
             if prior and prior.get('question'):
                 old=next((x for x in topics[tid]['questions'] if x['id']==q['id']),None)
-                if old!=q or prior!=row:raise ValueError('已发布题目发生变化，请核对题号 '+number)
+                if old!=q or not preserves_entry(prior,row):raise ValueError('已发布题目发生变化，请核对题号 '+number)
             else:
                 topics[tid]['questions'].append(q);added+=1
         if prior:
-            if prior.get('question') and prior!=row:raise ValueError('已发布题目不能退回待核对')
+            if prior.get('question') and not preserves_entry(prior,row):raise ValueError('已发布题目不能退回待核对')
+            if prior.get('pending') and prior['origin']!=origin:
+                for field in LABELS:
+                    prior.pop(field,None)
+            if prior.get('pending') and origin!='原题':
+                prior.pop('also_seen',None)
             prior.update(row)
             if 'pending' not in row:
                 prior.pop('pending',None)
@@ -143,7 +297,24 @@ def _paper_rows(index,entries,manifest,keys):
     for row in entries:
         score='' if row['score'] is None else f' · {row["score"]} 分'
         link=f'<a href="/read/{i}?n={row["page"]}">原卷第 {row["page"]} 页 ↗</a>' if i is not None else '资料已变更'
-        out+=f'<article><small>{e(row["number"])}{score}　{link}</small>'
+        labels=[]
+        if row['origin'] in ('原题','改编'):
+            labels.append('出处 '+e(row.get('source_kind','待核实')))
+            labels.append('提供者 '+e(row.get('provided_by','待核实')))
+            if row.get('source_note'):
+                labels.append(e(row['source_note']))
+        if row.get('source_type'):
+            labels.append('卷面 '+e(row['source_type']))
+        if row.get('question_type'):
+            labels.append('练习 '+e(row['question_type']))
+        if not row.get('pending'):
+            labels.append('答案来源 '+e(row.get('answer_kind','待核实')))
+        for ref in row.get('also_seen',[]):
+            name=e(ref['source'])+' 第 '+str(ref['page'])+' 页 '+e(ref['number'])
+            j=next((j for j,m in enumerate(manifest) if m['source']==ref['source'] and m.get('sha256')==ref['sha256']),None)
+            labels.append('另见 '+(f'<a href="/read/{j}?n={ref["page"]}">{name}</a>' if j is not None else name))
+        types=''.join(' · '+label for label in labels)
+        out+=f'<article><small>{e(row["number"])}{score}{types}　{link}</small>'
         key=keys.get(row.get('question'))
         if key:out+=f'<a href="/study?q={key}">{e(row["stem"])} →</a>'
         else:out+='<p>'+e(row['stem'])+'</p><small>'+e('　'.join(row['options']))+'</small><b>'+e(row.get('pending','待核对'))+'</b>'

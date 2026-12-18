@@ -42,6 +42,8 @@ class ShareTests(unittest.TestCase):
         url='/study?topic=stack'
         page=self.page(self.a,url)
         self.assertIsNotNone(page.select_one('.term-peek'))
+        self.assertIsNone(page.select_one('template a[href^="/read/"]'))
+        self.assertIn('页',str(page.select_one('template[id^=sources-]')))
         self.assertIsNone(page.select_one('#edit'))
         note='已讲评，等待 Agent，或告诉 Agent 卡在哪里'
         self.submit(page.select_one('#notes form'),op='note',style='高亮',note=note)

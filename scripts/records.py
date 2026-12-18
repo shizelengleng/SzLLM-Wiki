@@ -33,9 +33,9 @@ def write(path, value):
 mutex=threading.Lock()
 
 @contextmanager
-def writing(root):
+def writing(root, lock=mutex):
     root.mkdir(parents=True,exist_ok=True)
-    with mutex, (root/'.writing').open('a+b') as f:
+    with lock, (root/'.writing').open('a+b') as f:
         if f.tell()==0:
             f.write(b'0');f.flush()
         f.seek(0)

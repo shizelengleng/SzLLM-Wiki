@@ -1,3 +1,7 @@
+if __name__ == '__main__':
+    import integrity
+    integrity.guard()
+
 import optional_env, catalog
 from pages import IMAGES, image_pdf, read_unit
 import argparse, hashlib, json, shutil, subprocess, tempfile, re
@@ -17,6 +21,48 @@ def run(args):
     return result.stdout
 
 
+def preflight(raw, output):
+    import sys, importlib, os
+    from workspace import roots
+    raw, output = raw.resolve(), output.resolve()
+    result = dict(executable=sys.executable, python=sys.version.split()[0],
+                  raw=str(raw), out=str(output), status='blocked')
+    if sys.version_info < (3, 11):
+        return dict(result, code='PYTHON_VERSION', next_action='选择 Python 3.11+ 后重新检查')
+    try:
+        for _, folder in roots(raw):
+            if not folder.is_dir() or not os.access(folder, os.R_OK):
+                raise ValueError(f'资料夹不可读：{folder}')
+            if output.is_relative_to(folder) or folder.is_relative_to(output):
+                raise ValueError('输出目录与资料夹不能相互包含')
+        parent = output
+        while not parent.exists():
+            parent = parent.parent
+        if not parent.is_dir() or not os.access(parent, os.W_OK):
+            raise ValueError('请选择可写的输出目录')
+        files = catalog.plan(raw)
+        if not files:
+            raise ValueError('未找到资料，请确认路径及外部引用')
+    except (ValueError, OSError, KeyError, TypeError, ImportError) as exc:
+        return dict(result, code='CHECK_INPUT', next_action=str(exc))
+    broken = {}
+    for key in sorted({k for row in files for k in catalog.FORMATS.get(row['ext'], ())}):
+        try:
+            if key == 'filee':
+                if not filee():
+                    raise ImportError('Filee')
+            else:
+                importlib.import_module(optional_env.GROUPS[key][1])
+        except Exception as exc:
+            broken[key] = type(exc).__name__
+    for row in files:
+        row['missing'] = [k for k in catalog.FORMATS.get(row['ext'], ()) if k in broken]
+    usable = sum(row['count'] for row in files if row['supported'] and not row['missing'])
+    state = 'blocked' if not usable else 'partial' if usable < sum(r['count'] for r in files) else 'ready'
+    return dict(result, status=state, files=files, broken=broken, usable=usable,
+                next_action='可以导入' if state == 'ready' else '检查格式与组件，仅处理可用资料；不要自动安装')
+
+
 def doctor():
     from importlib.metadata import version, PackageNotFoundError
     import sys
@@ -27,7 +73,7 @@ def doctor():
         except PackageNotFoundError:
             packages[name] = None
     engine = shutil.which('tesseract')
-    info = dict(python=sys.version.split()[0], packages=packages, filee=filee(), tesseract=engine, languages=[])
+    info = dict(executable=sys.executable, python=sys.version.split()[0], packages=packages, filee=filee(), tesseract=engine, languages=[])
     if engine:
         try:
             info['languages']=run([engine,'--list-langs']).decode('utf8','replace').splitlines()[1:]
@@ -165,7 +211,39 @@ def ingest(raw, output, lang='chi_sim+eng', force=False, skip=None):
     if not raw.is_dir() or output.is_relative_to(raw):
         raise ValueError('请指定有效的 raw 目录，输出必须在 raw 外')
     output.mkdir(parents=True,exist_ok=True)
+    from desk import acquire_instance
+    try:
+        guard = acquire_instance(output, '.ingest.lock')
+    except OSError as exc:
+        raise ValueError('无法取得学科导入锁，请检查是否正在导入及目录权限。') from exc
+    with guard:
+        return _ingest(raw,output,lang,force,skip)
+
+
+def _convert_stage(src,dest,lang,force,digest,key):
+    meta=dest/'meta.json'
+    rows=extract(src,dest,lang,force)
+    with src.open('rb') as check:
+        if hashlib.file_digest(check,'sha256').hexdigest()!=digest:
+            raise ValueError('转换期间资料发生变化，请保存后重新导入')
+    with (dest/'blocks.jsonl').open('w',encoding='utf8') as f:
+        for kind,n,mode,text in rows:
+            print(json.dumps(dict(kind=kind,number=n,method=mode,text=text),ensure_ascii=False),file=f)
+    (dest/'content.md').write_text('\n\n'.join(f'## {k} {n} · {m}\n\n{t}' for k,n,m,t in rows),'utf8')
+    info=dict(folder=key,units=len(rows),visual=[n for _,n,m,_ in rows if m=='visual'],ocr=[n for _,n,m,_ in rows if m=='ocr'],empty=[n for _,n,_,t in rows if not t.strip()],files=sorted(['blocks.jsonl','content.md'] +
+        (['pages.pdf' if any(r[2]=='visual' for r in rows) else 'searchable.pdf'] +
+        (['editable.docx'] if optional_env.available('word') and any(r[3].strip() for r in rows) else []) if rows and rows[0][0]=='page' else [])))
+    meta.write_text(json.dumps(info),'utf8')
+    return info
+
+
+def _ingest(raw,output,lang,force,skip):
     cache=shared_cache(raw,output)
+    manifest = output/'manifest.json'
+    previous = {}
+    if manifest.exists():
+        previous = {row['source']:row for row in json.loads(manifest.read_text('utf-8-sig'))
+                    if 'error' not in row and row.get('folder')}
     results=[]
     for src,name,prefix in catalog.entries(raw):
         item={'source':name}
@@ -177,8 +255,12 @@ def ingest(raw, output, lang='chi_sim+eng', force=False, skip=None):
             item['sha256']=digest
             key=hashlib.sha256(f'v3:{digest}:{src.suffix.lower()}:{lang}:{force}'.encode()).hexdigest()[:20]
             dest=output/key
+            old=previous.get(name,{})
+            if old.get('conversion_key')==key and re.fullmatch('[0-9a-f]{20}',old['folder']):
+                dest=output/old['folder']
+            item['conversion_key']=key
             meta=dest/'meta.json'
-            if cache and not force and not dest.exists() and (cache/key/'meta.json').is_file():
+            if cache and not force and dest.name==key and not dest.exists() and (cache/key/'meta.json').is_file():
                 copy_conversion(cache/key,dest)
             if meta.exists() and not force:
                 info=json.loads(meta.read_text('utf8'))
@@ -188,29 +270,49 @@ def ingest(raw, output, lang='chi_sim+eng', force=False, skip=None):
             if skip and src.suffix.lower() in skip:
                 item.update(error=skip[src.suffix.lower()],skipped=True)
                 continue
-            dest.mkdir(exist_ok=True)
-            rows=extract(src,dest,lang,force)
-            with (dest/'blocks.jsonl').open('w',encoding='utf8') as f:
-                for kind,n,mode,text in rows:
-                    print(json.dumps(dict(kind=kind,number=n,method=mode,text=text),ensure_ascii=False),file=f)
-            (dest/'content.md').write_text('\n\n'.join(f'## {k} {n} · {m}\n\n{t}' for k,n,m,t in rows),'utf8')
-            info=dict(folder=key,units=len(rows),visual=[n for _,n,m,_ in rows if m=='visual'],ocr=[n for _,n,m,_ in rows if m=='ocr'],empty=[n for _,n,_,t in rows if not t.strip()],files=sorted(['blocks.jsonl','content.md'] +
-                (['pages.pdf' if any(r[2]=='visual' for r in rows) else 'searchable.pdf'] +
-                (['editable.docx'] if optional_env.available('word') and any(r[3].strip() for r in rows) else []) if rows and rows[0][0]=='page' else [])))
-            meta.write_text(json.dumps(info),'utf8')
+            with tempfile.TemporaryDirectory(dir=output) as tmp:
+                stage=Path(tmp)/'converted'
+                stage.mkdir()
+                if dest.exists():
+                    key=hashlib.sha256((key+tmp).encode()).hexdigest()[:20]
+                    dest=output/key
+                info=_convert_stage(src,stage,lang,force,digest,key)
+                stage.rename(dest)
             if cache and not force and not info["visual"]:copy_conversion(dest,cache/key)
             item.update(info,cached=False)
         except Exception as exc:
             item['error']=str(exc) or type(exc).__name__
-    tmp=output/'manifest.tmp'
-    tmp.write_text(json.dumps(results,ensure_ascii=False,indent=2),'utf8')
-    tmp.replace(output/'manifest.json')
+    import records as store
+    with store.writing(output):
+        manifest = output / 'manifest.json'
+        course = output / 'course.json'
+        if course.exists() and manifest.exists():
+            import study
+            book = store.load(course)
+            previous_manifest = store.load(manifest)
+            try:
+                study.validate(book, previous_manifest)
+            except ValueError:
+                # Repeated imports must not displace the last readable index.
+                pass
+            else:
+                store.write(output / 'history/manifest.published.json', previous_manifest)
+        published=[]
+        for item in results:
+            old=previous.get(item['source'])
+            if ('error' in item and old and old.get('sha256')==item.get('sha256')
+                    and (output/old['folder']/'blocks.jsonl').is_file()):
+                published.append(old)
+                item['retained']=True
+            else:
+                published.append(item)
+        store.write(manifest, published)
     return results
 
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
-    parser.add_argument('action',choices=['doctor','ingest','read','serve','status','stop','plan','search'])
+    parser.add_argument('action',choices=['preflight','doctor','ingest','read','serve','status','stop','plan','search'])
     parser.add_argument('--raw',type=Path,default=Path('raw'))
     parser.add_argument('--out',type=Path)
     parser.add_argument('--lang',default='chi_sim+eng')
@@ -221,6 +323,10 @@ if __name__=='__main__':
     parser.add_argument('--number',type=int,default=1)
     args=parser.parse_args()
     output=(args.out or args.raw.resolve().parent/'converted').resolve()
+    if args.action == 'preflight':
+        report = preflight(args.raw, output)
+        print(json.dumps(report, ensure_ascii=False))
+        raise SystemExit(2 if report['status'] == 'blocked' else 0)
     if output.is_relative_to(args.raw.resolve()):
         parser.error('输出必须在 raw 外')
     if args.action=='doctor':

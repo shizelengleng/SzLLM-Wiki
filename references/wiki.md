@@ -1,5 +1,25 @@
 # 写一篇可以核对的课程 Wiki
 
+建课或更新前先看 alignment.md。蓝图按概念组织，目录跨页合并同一主题，重点附理由。整课修订同样检查确认状态，不得用 publish 跳过学生选择。
+
+
+## 分批建课与交接
+
+命令行 prepare 和 paper 返回 id、file、lease、revision、until。只编辑本次 file。知识页 preview 需填写非空 definition、condition、example，可选 aliases 为每项 2 至 40 字的数组。重点页用不同题干和 angle 补足三道 AI 基础题，普通页可零题。提交时带上同一次的 --file、--lease、--revision。
+
+在共享输出目录重跑原命令并附 --lease 可续租。主动交接先保存 JSON，再运行 release-build --id 编号 --lease 认领码 --out "OUT"。程序保存交接快照。旧宿主后续编辑不会带入。
+
+换宿主先运行 builds --out "OUT"。只列出通过命令行认领过的知识页与试卷。中断提交的目标课程与磁盘内容一致时，程序自动补记提交状态。
+
+- busy 等到 until 或请原执行者主动交接。
+- available 或 review 按 action 和 source 重跑 prepare 或 paper，prepare 需带 --page。仅编辑新返回的 file。review 表示输入有更新，对照现有课程、原页与个人修改复核后，提交时附 --reviewed。
+- committed 表示这一批已提交，可按需开启下一批。
+- source_changed 表示来源已变或不可用，核对新版本后另行建稿。repair 表示记录不完整或中断后课程又有变化，保留原件与草稿，核对后再处理。
+
+ok 表示已保存，ready 为 false 时可先读已发布章节，按 issues 补齐。整课 publish 同样报告结构缺口，旧课可用 summary 回退，省略已有 preview 会保留原卡。人工核对样章、原页、覆盖和答案后才能交付。
+
+Python 的 prepare 默认及 question_bank.prepare 仅兼容单机串行旧稿，未认领的标准文件名可无租约提交，不提供跨宿主版本保护。已认领任务不能退回旧入口。整课导入由单人串行操作。
+
 ## 教材审稿
 
 1. 隐去正文，按顺序读出标题。读者应能据此找到概念、操作或命题。用“单链表的插入操作与指针赋值顺序”替换“把 15 插在 10 与 20 之间”。数字留在例题里。保留“0–1 背包”等正式术语。用“顺序表的位序与数组下标”替换“两个容易混淆的量”。不要给每个自然段加标题。

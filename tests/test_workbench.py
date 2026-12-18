@@ -35,3 +35,21 @@ class Layout(unittest.TestCase):
         self.assertTrue(wb.config(self.out)[2]);self.change('reset')
         self.assertEqual((self.out/'workbench.invalid.txt').read_text(),'{')
         self.assertFalse(wb.config(self.out)[2])
+
+    def test_restore_previous(self):
+        self.change('save',['directory'])
+        self.change('save',['capture'])
+        self.change('save',['capture'])
+        self.assertIn('撤销上次布局修改',wb.panel(self.out,'key',True))
+        self.change('undo')
+        self.assertEqual(wb.current(self.out),['directory'])
+        with self.assertRaises(ValueError):self.change('undo')
+        self.change('exam')
+        self.change('undo')
+        self.assertEqual(wb.current(self.out),['directory'])
+
+    def test_restore_invalid(self):
+        self.change('save',['progress'])
+        records.save(self.out/'workbench.previous.json','{')
+        with self.assertRaises(ValueError):self.change('undo')
+        self.assertEqual(wb.current(self.out),['progress'])

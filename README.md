@@ -1,10 +1,17 @@
 ![SzLLM-Wiki · 你的学期，写成自己的手札](docs/showcase/cover.png)
 
+**v1.1.0 正式版** · [Windows 程序包](https://github.com/shizelengleng/SzLLM-Wiki/releases/download/v1.1.0/SzLLM-Wiki-v1.1.0-Windows.zip) · [数据结构与算法课程包](https://github.com/shizelengleng/SzLLM-Wiki/releases/download/v1.1.0/SzLLM-Wiki-Data-Structures-v1.1.0.zip) · [更新及升级说明](CHANGELOG.md)
+
+安装 Python 3.11+ 后分别解压两个包，双击程序目录的「启动工作台.cmd」，选择课程包中含 workspace.json 的目录即可试用。也可以选择空目录创建自己的课程。
+
+首次建课请让 Agent 先展示资料偏好表，等你确认后再给出课程蓝图与样章、题型与样题。每轮都能修改或暂缓。参见[建课流程](docs/guide.md)。
+
+
 # <img src="connector/icon128.png" width="56" alt=""> SzLLM-Wiki
 
-SzLLM-Wiki 是面向大学生的轻量复习工作台。宿主 Agent 将课件、笔记和往年试卷整理成带出处的知识页和配套题库。读到疑惑处，你可以回看原页、截图提问，或就地做一道练习。课程和学习记录保存在本地，离开 Agent 后仍可阅读、答题和按计划复习。
+SzLLM-Wiki 是面向大学生、与 Agent 协作的本地学习工作台。宿主 Agent 将课件、笔记和往年试卷整理成带出处的知识页和配套题库。读到疑惑处，你可以回看原页、截图提问，或就地做一道练习。课程和学习记录保存在本地，离开 Agent 后仍可阅读、答题和按计划复习。
 
-[页面示例](docs/showcase.md) · [使用说明](docs/guide.md) · [部署与环境](docs/deployment.md) · [技术文档](docs/architecture.md) · [Agent 入口](SKILL.md) · [MIT 许可证](LICENSE)
+[产品形态与版本计划](docs/product.md) · [页面示例](docs/showcase.md) · [使用说明](docs/guide.md) · [部署与环境](docs/deployment.md) · [技术文档](docs/architecture.md) · [Agent 入口](SKILL.md) · [MIT 许可证](LICENSE)
 
 ## 工作台预览
 
@@ -20,7 +27,7 @@ SzLLM-Wiki 是面向大学生的轻量复习工作台。宿主 Agent 将课件�
 
 ## 一门课的复习流程
 
-![从资料整理、原页阅读到五题练习和三题测评](docs/figures/workflow.svg)
+![从资料整理、原页阅读到三题练习和三题测评](docs/figures/workflow.svg)
 
 ## 分步图解
 
@@ -65,3 +72,7 @@ SzLLM-Wiki 1.0 使用本地文件保存课程，无需安装 Obsidian、数据�
 在仓库根目录运行 `python -X utf8 -m unittest discover -s tests`。扩展工作台可从[示例卡片](examples/weekly-review.json)开始。
 
 项目代码采用 [MIT 许可证](LICENSE)。第三方依赖各自保留原许可证。导入的教材、试卷和个人学习记录不在项目授权范围内。
+
+## 建课模块与编辑决策
+
+见[编写决策与验收](docs/wiki-decisions.md)。建课时按 alignment.py status 返回的 read_next 读取当前阶段；awaiting_student 为真时等学生确认。

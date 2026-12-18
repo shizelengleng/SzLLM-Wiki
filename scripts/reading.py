@@ -9,10 +9,16 @@ def glossary(root, topics):
     try:
         terms = records.load(root/'wiki'/'terms.json')
     except (OSError, ValueError):
-        return {}
-    ids = {t['id'] for t in topics if t.get('summary')}
-    if not isinstance(terms, dict):
-        return {}
+        terms = {}
+    ids = {t['id'] for t in topics if t.get('summary') or t.get('preview')}
+    owners = {}
+    for topic in topics:
+        for name in topic.get('preview', {}).get('aliases', []):
+            owners.setdefault(name, set()).add(topic['id'])
+    auto = {name: next(iter(keys)) for name, keys in owners.items() if len(keys)==1}
+    if isinstance(terms, dict):
+        auto.update({k:v for k,v in terms.items() if isinstance(v,str) and v in ids})
+    terms = auto
     return {word: dest for word, dest in terms.items()
             if 2 <= len(word) <= 40 and word == word.strip()
             and isinstance(dest, str) and dest in ids and re.fullmatch('[a-z][a-z0-9-]*',dest)}

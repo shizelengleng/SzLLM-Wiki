@@ -2,6 +2,10 @@
 import argparse
 import hashlib
 from pathlib import Path
+if __name__ == '__main__':
+    import integrity
+    integrity.guard()
+
 import records
 
 OPTIONS = {'granularity': ['精简','标准','细致','智能调整'],
@@ -98,6 +102,55 @@ def confirm(root, source, version, locations):
         return dict(source=source, locations=len(locations), inventory_complete=True)
 
 
+def reverse(manifest, topics, plan):
+    import re
+    from collections import defaultdict
+    refs = defaultdict(set)
+    for tid, topic in topics.items():
+        evidence_map = topic.get('evidence')
+        if not isinstance(evidence_map, dict):
+            continue
+        for evidence in evidence_map.values():
+            if not isinstance(evidence,dict):
+                continue
+            for ref in evidence.get('refs', []):
+                refs[ref.get('source'), ref.get('sha256'), ref.get('page')].add(tid)
+    result = dict(units=0, cited=0, exceptions=0, review=[], unavailable=[])
+    for name, row in manifest.items():
+        units = row.get('units')
+        if not isinstance(units, int) or units < 1 or 'error' in row or not row.get('sha256'):
+            result['unavailable'].append(name)
+            continue
+        item = plan['sources'].get(name, {})
+        indexed = defaultdict(list)
+        if item.get('sha256') == row['sha256']:
+            for section in item['sections']:
+                match = re.fullmatch(r'第(\d+)页', section['location'].strip())
+                if match:
+                    indexed[int(match[1])].append(section)
+        result['units'] += units
+        for page in range(1, units + 1):
+            hits = refs[name,row['sha256'],page]
+            sections = indexed[page]
+            if hits:
+                result['cited'] += 1
+            if sections and all(s.get('status') in ('同源','跳过') and
+                                s.get('reason','').strip() for s in sections):
+                result['exceptions'] += 1
+                if not hits:
+                    continue
+                reason = '豁免页有引用'
+            elif not hits:
+                reason = '缺少当前版本逐页引用'
+            elif sections and any(s.get('status') == '已核对' and
+                                   set(s.get('targets',{})) - hits for s in sections):
+                reason = '登记落点缺少本页引用'
+            else:
+                continue
+            result['review'].append(dict(source=name,page=page,reason=reason,topics=sorted(hits)))
+    return result
+
+
 def report(root):
     plan = records.load(root/'wiki-plan.json')
     manifest = {x['source']:x for x in records.load(root/'manifest.json')}
@@ -131,7 +184,7 @@ def report(root):
             for tid, version in section['targets'].items():
                 if tid not in topics or digest(topics[tid]['body'])!=version:
                     gaps.append(label+' · 需复核 '+tid)
-    return dict(ok=not gaps,sources=len(manifest),gaps=gaps)
+    return dict(ok=not gaps,sources=len(manifest),gaps=gaps,reverse=reverse(manifest,topics,plan))
 
 
 if __name__=='__main__':

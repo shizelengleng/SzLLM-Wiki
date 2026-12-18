@@ -41,21 +41,20 @@ def badge(q):
 
 def reason(p):
     if p['result']=='wrong':return '答错了'
-    if p['result']=='review':return '待复核'
+    if p['result']=='review':return '待讲评'
     if p['assisted']:return '用过提示'
     if p['confidence']!='sure':return '没把握'
     return '独立答对'
 
 
 
-def dashboard(book,bank,latest,due,todo,history,focus=None,verification="",root=None):
+def dashboard(book,bank,latest,groups,history,focus=None,verification="",root=None):
     import adaptive,workbench
     enabled=workbench.current(root)
     if 'verify' not in enabled:verification=''
-    plan=adaptive.schedule(bank,history)
-    ranked=adaptive.recommend(bank,history,bank,plan=plan,focus=focus)
+    due=groups['retry']
+    ranked=adaptive.recommend(bank,history,bank,focus=focus)
     total=len(bank);done=len(latest);nextkey=next(iter(ranked or bank),None)
-    spaced=[k for k in ranked if k in plan]
     action='继续练习' if done else '开始练习'
     link=f'/study?q={nextkey}'
     reason_text=''
@@ -63,12 +62,7 @@ def dashboard(book,bank,latest,due,todo,history,focus=None,verification="",root=
     elif not ranked:
         action='自由练习'
         link+='&amp;mode=free'
-        future=[day for k,(day,_) in plan.items() if k not in due]
-        reason_text='下次复习 · '+min(future).isoformat() if future else '暂无新题'
-        if due:reason_text+=f'　{len(due)} 题待复核'
-    elif nextkey in spaced:
-        action='开始复习'
-        reason_text=f'今天有 {len(spaced)} 题到期，先回顾「{bank[nextkey][0]["title"]}」。'
+        reason_text='暂无新题'
     elif nextkey in due:
         reason_text='上次'+adaptive.outcome(latest[nextkey]['payload'])+'，这次试着独立完成。'
     elif focus and bank[nextkey][0]['id'] in focus:
@@ -77,26 +71,47 @@ def dashboard(book,bank,latest,due,todo,history,focus=None,verification="",root=
     elif done:
         reason_text=f'接下来练「{bank[nextkey][0]["title"]}」的新题。'
     advice=f'<small class="review-plan">{e(reason_text)}</small>' if reason_text else ''
-    fixed=len({r['question'] for r in history if r['payload']['result']=='wrong'}-set(due))
-    html=f"""<div class="deskhead"><div><small>本章复习　/　{len(book['topics'])} 个知识点</small><h1>{e(book['title'])}</h1>
+    fixed=len(groups['fixed'])
+    independent=len(groups['independent'])
+    waiting=len(groups['pending'])
+    mistakes=len(groups['wrong'])
+    from desk_art import landscape
+    html=f"""<div class="deskhead"><div class="desk-copy"><small><a href="/subject">学科主页</a>　/　复习工作台</small><h1>{e(book['title'])}</h1>
     <div class="actions"><a class="pill" href="{link}">{action}{icon('arrow')}</a><a class="pill secondary" href="/study?wiki=1">{icon('book')}读 Wiki</a></div>{advice}</div>
-    {Path(__file__).with_name("books.svg").read_text("utf-8-sig")}
-    <div class="progressbox" {"" if "progress" in enabled else "hidden"}><div>练习进度 <b>{done} / {total}</b></div><progress value="{done}" max="{max(total,1)}"></progress><small>独立答对 {done-len(due)} 题　·　已订正 {fixed} 题</small></div></div>
+    {landscape(done,total)}
+    <div class="progressbox" {"" if "progress" in enabled else "hidden"}><div>已练习 <b>{done} / {total}</b></div><small>独立答对 {independent} 题　·　已订正 {fixed} 题<br><a href="/study?mode=review&amp;tab=pending">待讲评 {waiting} 题</a>　·　<a href="/study?mode=review&amp;tab=wrong">已评错题 {mistakes} 题</a>　·　待重练 {len(due)} 题</small></div></div>
     <div class="layout-link"><a href="/settings#workbench">{workbench.PRESETS[workbench.config(root)[0]]} · 调整工作台</a></div>{verification}{workbench.render_cards(root,enabled)}"""
-    directory=f'''<div><div class="rule"><h2>知识目录</h2><a href="/study?history=1">{icon('history')} 作答记录</a></div>''' 
+    directory=f'''<div class="course-index"><div class="rule"><h2>知识目录</h2><span><a href="/journal?profile=1">学习档案</a>　<a href="/study?history=1">{icon('history')} 作答记录</a></span></div>'''
+    chapters=list(dict.fromkeys(t['chapter'] for t in book['topics'] if t.get('chapter')))
+    directory+='''<div class="index-tools" hidden>
+        <div class="index-query"><label><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+        <input type="search" aria-label="搜索知识点或章节" placeholder="搜索知识点或章节"></label>'''
+    if chapters:
+        directory+='<select aria-label="按章节筛选"><option value="">全部章节</option>'+''.join(f'<option>{e(c)}</option>' for c in chapters)+'</select>'
+    directory+='</div><div class="index-filters" role="group" aria-label="练习状态">'
+    for key,title in [('all','全部'),('new','未练习'),('started','练习中'),('done','已练完')]:
+        directory+=f'<button type="button" data-filter="{key}" aria-pressed="{str(key=="all").lower()}">{title}</button>'
+    directory+='''<output aria-live="polite"></output></div></div>
+        <div class="index-empty" hidden>没有匹配的知识点。<button type="button">清除筛选</button></div>'''
+    groups={}
+    for k,(topic,_) in bank.items():
+        groups.setdefault(topic['id'],[]).append(k)
     for i,t in enumerate(book['topics'],1):
-        keys=[k for k in bank if bank[k][0]==t]
+        keys=groups.get(t['id'],[])
+        count=sum(k in latest for k in keys)
+        status='read' if not keys else 'new' if not count else 'done' if count==len(keys) else 'started'
+        attrs=f'id="unit-{i}" data-progress="{status}" data-chapter="{e(t.get("chapter",""))}"'
         if not keys:
-            directory+=f'<article class="chapter"><i>{i:02d}</i><div><a href="/study?topic={t["id"]}">{e(t["title"])}</a></div><a class="mini" href="/study?topic={t["id"]}">阅读</a></article>'
+            directory+=f'<article class="chapter" {attrs}><i>{i:02d}</i><div><a href="/study?topic={t["id"]}">{e(t["title"])}</a></div><a class="mini" href="/study?topic={t["id"]}">阅读</a></article>'
             continue
         first=next((k for k in ranked if k in keys),keys[0])
-        directory+=f'<article class="chapter"><i>{i:02d}</i><div><a href="/study?topic={t["id"]}">{e(t["title"])}</a><small>已练 {sum(k in latest for k in keys)} / {len(keys)} 题</small></div><a class="mini" href="/study?q={first}&amp;scope={t["id"]}">练习 {icon("arrow")}</a></article>'
+        directory+=f'<article class="chapter" {attrs}><i>{i:02d}</i><div><a href="/study?topic={t["id"]}">{e(t["title"])}</a><small>已练 {count} / {len(keys)} 题</small></div><a class="mini" href="/study?q={first}&amp;scope={t["id"]}">练习 {icon("arrow")}</a></article>'
     directory+='</div>'
     side='<aside><h2>专项练习</h2>'
-    for kind,key,title in [('original','pages','资料原题'),('adapted','book','改编题'),('ai','spark','AI 生成'),('review','retry','错题回顾')]:
+    for kind,key,title in [('original','pages','资料原题'),('adapted','book','改编题'),('ai','spark','AI 生成'),('review','retry','待重练')]:
         count=len(due) if kind=='review' else sum(source(q)==kind for _,q in bank.values())
         param='mode' if kind=='review' else 'bank'
-        hint=f' aria-label="错题回顾，再练一次 · {count} 题"' if kind=="review" else ""
+        hint=f' aria-label="待重练，再练一次 · {count} 题"' if kind=="review" else ""
         side+=f'<a class="route" data-kind="{kind}"{hint} href="/study?{param}={kind}">{icon(key)}{title}<small>{count} 题</small>{icon("arrow")}</a>'
     pending=sum('pending' in r for index in book.get('papers',{}).values() for r in index['entries'])
     side+=f'<a class="route" href="/study?papers=all">{icon("list")}试卷与附题<small>待核对 {pending}</small>{icon("arrow")}</a>'

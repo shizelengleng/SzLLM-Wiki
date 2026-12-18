@@ -9,9 +9,9 @@ DEFAULTS={'daily':list(NAMES)[:-1],'focus':['directory','capture','figures','ter
 ROUTES={'wiki':'/study?wiki=1','journal':'/journal','history':'/study?history=1','review':'/study?mode=review','papers':'/study?papers=all','sources':'/'}
 
 
-def config(root):
+def config(root, filename='workbench.json'):
     if root is None:return 'daily',{},''
-    path=root/'workbench.json'
+    path=root/filename
     if not path.exists():return 'daily',{},''
     try:
         data=records.load(path)
@@ -50,21 +50,30 @@ def panel(root,token,managed):
     custom,errors=cards(root)
     names=NAMES|{k:v['title'] for k,v in custom.items()}
     hidden=f'<input type="hidden" name="token" value="{token}"><input type="hidden" name="active" value="{active}">'
-    out='<section id="workbench"><small>SzLLM-Wiki 1.1 RC</small><h2>我的工作台</h2><p>选择一套布局，再勾选需要的组件。隐藏组件会保留学习记录。</p>'
+    out='<section id="workbench"><small>SzLLM-Wiki 1.1 RC</small><h2>我的工作台</h2><p>切换布局立即生效。勾选组件后请先保存，再切换。隐藏组件会保留学习记录。</p>'
     if warning:out+=f'<p>{e(warning)}</p>'
     if errors:out+='<small>未加载的卡片：'+e('、'.join(errors))+'</small>'
     out+=f'<form method="post" action="/layout">{hidden}<div class="layout-tabs">'
     for key,title in PRESETS.items():
         out+=f'<button class="{"" if key==active else "secondary"}" aria-pressed="{str(active==key).lower()}" name="op" value="{key}">{title}</button>'
-    out+='</div><div class="module-list">'
-    for key,title in names.items():
-        checked='checked' if key in enabled else ''
-        out+=f'<label><input type="checkbox" name="module" value="{key}" {checked}>{e(title)}</label>'
-    out+='</div><label>首页顺序 <select name="first">'
+    out+='</div>'
+    groups=[('首页',('directory','practice','verify','progress')),
+            ('阅读与答疑',('capture','figures','terms','slot1','slot2')),
+            ('自定义卡片',tuple(custom))]
+    for caption,keys in groups:
+        if not keys:continue
+        out+=f'<fieldset class="module-group"><legend>{caption}</legend><div class="module-list">'
+        for key in keys:
+            checked='checked' if key in enabled else ''
+            out+=f'<label><input type="checkbox" name="module" value="{key}" {checked}>{e(names[key])}</label>'
+        out+='</div></fieldset>'
+    out+='<label>首页顺序 <select name="first">'
     for key in ('directory','practice'):
         selected='selected' if next((x for x in enabled if x in ('directory','practice')),'directory')==key else ''
         out+=f'<option value="{key}" {selected}>{NAMES[key]}在前</option>'
     out+='</select></label><div class="layout-tabs"><button name="op" value="save">保存布局</button><button class="secondary" name="op" value="reset">重置当前布局</button>'
+    if (root/'workbench.previous.json').is_file():
+        out+='<button class="secondary" name="op" value="undo">撤销上次布局修改</button>'
     if managed:out+='<button class="secondary" name="op" value="default">保存并用作新学科默认</button>'
     return out+'</div></form><a href="/study">回到复习首页 →</a></section>'
 
@@ -73,9 +82,16 @@ def update(root,fields,workspace=None):
     op=fields.get('op',[''])[0]
     with records.writing(root):
         active,layouts,warning=config(root)
-        if warning and op!='reset':raise ValueError(warning)
+        before=dict(active=active,layouts=layouts.copy())
+        backup=root/'workbench.previous.json'
+        if warning and op not in ('reset','undo'):raise ValueError(warning)
         if fields.get('active')!=[active]:raise ValueError('布局已切换，请刷新设置')
-        if op in PRESETS:active=op
+        if op=='undo':
+            if not backup.is_file():raise ValueError('没有可恢复的布局')
+            active,layouts,error=config(root,backup.name)
+            if error:raise ValueError('上次布局无法读取，当前布局未改动')
+            if warning:records.save(root/'workbench.invalid.txt',(root/'workbench.json').read_text('utf8',errors='replace'))
+        elif op in PRESETS:active=op
         elif op=='reset':
             if warning:records.save(root/'workbench.invalid.txt',(root/'workbench.json').read_text('utf8',errors='replace'))
             layouts.pop(active,None)
@@ -88,7 +104,10 @@ def update(root,fields,workspace=None):
             if first not in ('directory','practice'):raise ValueError('未知布局顺序')
             layouts[active]=sorted(dict.fromkeys(selected),key=lambda k:k!=first)
         else:raise ValueError('未知布局操作')
-        records.write(root/'workbench.json',dict(active=active,layouts=layouts))
+        after=dict(active=active,layouts=layouts)
+        if op!='undo' and not warning and before!=after:records.write(backup,before)
+        records.write(root/'workbench.json',after)
+        if op=='undo':backup.unlink()
         if op=='default':
             shared={k:[m for m in v if m in NAMES] for k,v in layouts.items()}
             records.write(workspace/'workbench.default.json',dict(active=active,layouts=shared))

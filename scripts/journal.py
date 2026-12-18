@@ -51,8 +51,8 @@ def events(root):
     ts=topics(root)
     bank={k:t['id'] for k,t,q in study.items(dict(topics=ts))}
     for r in records.rows(root,'attempts')[0]:
-        p=r['payload']
-        yield event('attempt-'+r['id'],'attempt',bank.get(r['question'],''),r['created'],stem=p['question']['stem'],answer=p['answer'],result=p['result'],assisted=p['assisted'],confidence=p['confidence'],note=p['note'],request=p.get('request',''))
+        p=records.effective_payload(r)
+        yield event('attempt-'+r['id'],'attempt',bank.get(r['question'],''),r['created'],stem=p['question']['stem'],answer=p['answer'],result=p['result'],assisted=p['assisted'],confidence=p['confidence'],note=p['note'],request=p.get('request',''),**({'parent':p['parent']} if 'parent' in p else {}))
     for t in ts:
         for n in knowledge.state(root,t)[1]['notes']:
             yield event('note-'+t['id']+'-'+n['id'],'note',t['id'],n.get('created'),quote=n['quote'],note=n['note'])
@@ -153,16 +153,86 @@ def title(t):
     return '图片答疑' if t['turns'] else '题目截图'
 
 
+def profile(root, get, names):
+    saved=observations(root)
+    course=records.load(root/'course.json')
+    title=esc(course.get('title','当前课程'))
+    selected=get('topic')
+    kind=get('kind')
+    labels={'attempt':'作答','note':'批注','turn':'答疑','pin':'截图'}
+    entries=[]
+    for row in events(root):
+        item=saved.get(row['id'],{})
+        if item.get('revision')!=row['revision']:
+            item={}
+        topic=item.get('topic') or row['topic']
+        if selected and selected!=topic:continue
+        if kind and kind!=row['kind']:continue
+        entries.append((row,item,topic))
+    entries.sort(key=lambda x:(x[0]['created'] or 0,x[0]['id']),reverse=True)
+    start=int(get('start')) if re.fullmatch('[0-9]{1,8}',get('start')) else 0
+    if start>=len(entries):start=0
+    body=f'<div class="journal dossier"><a href="/study">‹ 工作台</a>　<a href="/journal">答疑记录</a><h1>学习档案</h1><small>{title}　·　{len(entries)} 条记录</small>'
+    body+='<form class="journal-filter" action="/journal"><input type="hidden" name="profile" value="1">'
+    for key,choices,value,caption in [('topic',names,selected,'全部知识点'),('kind',labels,kind,'全部来源')]:
+        body+=f'<select aria-label="{caption}" name="{key}"><option value="">{caption}</option>'
+        for k,v in choices.items():
+            flag=' selected' if value==k else ''
+            body+=f'<option value="{esc(k)}"{flag}>{esc(v)}</option>'
+        body+='</select>'
+    body+='<button>筛选</button></form>'
+    if not entries:
+        body+='<section>这里还没有符合条件的记录。作答、批注和收录的答疑会按时间出现在这里。</section>'
+    for row,item,topic in entries[start:start+12]:
+        data=row['data']
+        source=row['kind']
+        when=datetime.fromtimestamp(row['created']).strftime('%Y-%m-%d %H:%M') if row['created'] else ''
+        parts=row['id'].split('-')
+        if source=='attempt':
+            label={'correct':'答对','wrong':'答错','review':'待复核'}.get(data['result'],'已提交')
+            if data.get('parent'):label='作答追问'
+            elif data['assisted']:label+=' · 使用提示'
+            excerpt=data['request'] or data['stem']
+            href='/study?result='+(data.get('parent') or parts[1]) if topic in names else '/study?history=1'
+            detail='我的答案　'+'、'.join(data['answer'])
+        elif source=='note':
+            label='批注'
+            excerpt=data['quote']
+            detail=data['note']
+            href='/study?topic='+topic+'#notes'
+        else:
+            label=labels[source]
+            excerpt=data.get('question') or '题目截图'
+            detail=''
+            href='/journal?id='+parts[1]+('#turn-'+parts[2] if source=='turn' else '')
+        name=esc(names.get(topic,'未关联知识点'))
+        if topic in names:name=f'<a href="/study?topic={esc(topic)}">{name}</a>'
+        body+=f'<article class="journal-entry"><small>{name}　·　{when}</small><h2>{esc(excerpt[:110])}{"…" if len(excerpt)>110 else ""}</h2>'
+        body+=f'<span class="trace-kind">{esc(label)}</span> <a href="{esc(href)}">回看{labels[source]} ↗</a>'
+        if detail:body+='<p>'+esc(detail[:200])+('…' if len(detail)>200 else '')+'</p>'
+        for key,caption in [('observation','Agent 观察'),('next_step','练习建议')]:
+            if item.get(key):body+=f'<p class="trace-insight"><strong>{caption}</strong>　{esc(item[key])}</p>'
+        body+='</article>'
+    from urllib.parse import urlencode
+    for index,label in [(start-12,'上一页'),(start+12,'下一页')]:
+        if 0<=index<len(entries):
+            url=urlencode(dict(profile=1,topic=selected,kind=kind,start=index))
+            body+=f'<a href="/journal?{esc(url)}">{label}</a>　'
+    return paper.layout(body+'</div>',journal=True)
+
+
 def page(root,query,token):
     get=lambda k:query.get(k,[''])[0]
     names={t['id']:t['title'] for t in topics(root)}
+    if get('profile')=='1' and (root/'course.json').exists():
+        return profile(root,get,names)
     rows=sorted(threads(root),key=lambda t:t.get('created') or (t['turns'] or [{}])[0].get('created',0),reverse=True)
     key=get('id')
     saved=observations(root)
     body='<div class="journal"><a href="/study?wiki=1">‹ 返回 Wiki</a>'
     if not key:
         topic=get('topic');q=get('q').strip()
-        body+='<h1>答疑记录</h1><form class="journal-filter"><input name="q" placeholder="搜索问题或回答" value="'+esc(q)+'"><select name="topic"><option value="">全部知识点</option>'
+        body+='　<a href="/journal?profile=1">学习档案</a><h1>答疑记录</h1><form class="journal-filter"><input name="q" placeholder="搜索问题或回答" value="'+esc(q)+'"><select name="topic"><option value="">全部知识点</option>'
         body+=''.join(f'<option value="{esc(k)}" {"selected" if topic==k else ""}>{esc(v)}</option>' for k,v in names.items())+'</select><button>查找</button></form>'
         count=0
         for t in rows:

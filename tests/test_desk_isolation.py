@@ -19,8 +19,11 @@ class DeskIsolationTest(unittest.TestCase):
         (output / 'manifest.json').write_text('[]', encoding='utf8')
         child = subprocess.Popen([sys.executable, desk.__file__, str(output), '0', str(raw)],
                                  creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        url = None
         def close():
             try:
+                if not url:
+                    return
                 desk.control(output, 'stop', 0, raw, True)
                 child.wait(timeout=5)
             finally:
@@ -29,7 +32,12 @@ class DeskIsolationTest(unittest.TestCase):
                     child.wait(timeout=5)
         self.addCleanup(close)
         for _ in range(100):
-            url = desk.control(output, 'status', 0, raw, True)
+            self.assertIsNone(child.poll(), 'Desk exited during startup')
+            try:
+                url = desk.control(output, 'status', 0, raw, True)
+            except SystemExit as exc:
+                if not str(exc).startswith('工作台实例锁不可用') or child.poll() is not None:
+                    raise
             if url:
                 return url
             time.sleep(.05)
