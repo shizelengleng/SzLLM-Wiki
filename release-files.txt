@@ -181,5 +181,6 @@ web/themes/ui.js
 web/themes/workbench.css
 启动工作台.cmd
 启动课程分享.cmd
+图标/SzLLM-Wiki.ico
 图标/cff537d8-2cf4-4134-8356-fcfb3ba5e65d.png
 工作台管理.cmd

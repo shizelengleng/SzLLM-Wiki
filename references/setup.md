@@ -20,3 +20,5 @@
 
 设置中的三套布局按学科保存。用户要求添加个性化卡片时，阅读 references/workbench.md，在学科 OUT/modules 中写入 JSON 并让用户选择开启。控制台只加载卡片数据。课程整合之前先读取最新 course.json。新题、试卷和待核对题使用 prepare 或 paper 与 commit 追加。整课发布时保留已有知识点编号、已答题目版本、已生成题目和试卷索引。冲突时核对最新课程并合并草稿。升级和备份步骤见 README.md。
 
+Windows 首次交互启动会配置桌面入口。自动化测试用 --root 或 --no-browser，避免写入桌面。用户需要修复入口时，在正式安装目录执行 python -X utf8 scripts/launcher.py shortcut。日常阅读和练习不需要 Agent。
+
