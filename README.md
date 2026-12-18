@@ -1,6 +1,8 @@
-https://github.com/user-attachments/assets/0eb9d733-4050-4b57-a109-ec4dfa1bfd28
+![SzLLM-Wiki · 你的学期，写成自己的手札](docs/showcase/cover.png)
 
-[下载原片 · 72 秒 · 1080p MP4](https://github.com/shizelengleng/SzLLM-Wiki/releases/download/v1.1.0/SzLLM-Wiki-Zine-72s.mp4)　从导入课件、与 Agent 共建 Wiki，到框选截图提问。
+https://github.com/user-attachments/assets/bf4c84c7-dd99-4e6e-9fc6-d79baf49b968
+
+[下载原片 · 56 秒 · 1080p MP4](https://github.com/shizelengleng/SzLLM-Wiki/releases/download/v1.1.0/SzLLM-Wiki-Orbit-v2.mp4)　跟着小黄书探索分步图解、截图答疑和多学科工作台。
 
 
 **v1.1.0 正式版** · [Windows 程序包](https://github.com/shizelengleng/SzLLM-Wiki/releases/download/v1.1.0/SzLLM-Wiki-v1.1.0-Windows.zip) · [数据结构与算法课程包](https://github.com/shizelengleng/SzLLM-Wiki/releases/download/v1.1.0/SzLLM-Wiki-Data-Structures-v1.1.0.zip) · [更新及升级说明](CHANGELOG.md)
