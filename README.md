@@ -1,4 +1,7 @@
-![SzLLM-Wiki · 你的学期，写成自己的手札](docs/showcase/cover.png)
+[![SzLLM-Wiki · 你的学期，写成自己的手札](docs/showcase/cover.png)](https://github.com/shizelengleng/SzLLM-Wiki/releases/download/v1.1.0/SzLLM-Wiki-Zine-72s.mp4)
+
+[下载宣传片 · 72 秒 · 1080p MP4](https://github.com/shizelengleng/SzLLM-Wiki/releases/download/v1.1.0/SzLLM-Wiki-Zine-72s.mp4)　从导入课件、与 Agent 共建 Wiki，到框选截图提问。
+
 
 **v1.1.0 正式版** · [Windows 程序包](https://github.com/shizelengleng/SzLLM-Wiki/releases/download/v1.1.0/SzLLM-Wiki-v1.1.0-Windows.zip) · [数据结构与算法课程包](https://github.com/shizelengleng/SzLLM-Wiki/releases/download/v1.1.0/SzLLM-Wiki-Data-Structures-v1.1.0.zip) · [更新及升级说明](CHANGELOG.md)
 
