@@ -37,7 +37,14 @@
       </div>
     </div>
     <dialog><canvas></canvas><div>拖动框选 · Esc 取消</div><button>关闭</button></dialog>`;
-  document.body.append(root);
+  const views = document.querySelector('.reading .prose > nav.topics');
+  const narrow = matchMedia('(max-width:600px)');
+  function placePins() {
+    if (views && narrow.matches) views.after(root);
+    else document.body.append(root);
+  }
+  placePins();
+  if (views) narrow.addEventListener('change', placePins);
   const $ = s => root.querySelector(s);
   const help=$('.connector-help button');
   help.onclick=()=>{

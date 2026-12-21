@@ -32,9 +32,9 @@ OCR 引擎不可用或调用失败的页标为 visual，转换副本为 pages.pd
 
 默认由宿主处理。只有用户允许将指定提交交给外部服务时，使用环境变量 STUDYWIKI_API_URL（完整公网 HTTPS 的 Chat Completions 兼容接口）、STUDYWIKI_API_MODEL、STUDYWIKI_API_KEY。命令 `python -X utf8 scripts/study.py fallback --out <converted> --id <任务编号> --confirm-send` 只处理该条提交。会发送对应题目、标准答案、知识正文片段、学生作答和相关追问。不要将密钥写入网页或课程。失败保留待处理状态。
 
-## 两类题源与学生的出题请求
+## 题目来源与学生的出题请求
 
-网页的「资料原题」只收录保留原设问、条件与选项语义的资料题，记录题目和答案页码。新编与改编归入「AI 生成」。确认条件、计算过程、答案唯一性与知识点后再发布。参考 `examples/stack-queue.json` 和 `产品与开发需求-v0.3.md`。
+网页的「资料原题」只收录保留原设问、条件与选项语义的资料题，记录题目和答案页码。入库时分别记录原题、改编、AI 生成。改编题保留原题出处。确认条件、计算过程、答案唯一性与知识点后再发布。参考 `examples/stack-queue.json` 和 [原题出处与提供者](questions.md#原题出处与提供者)。
 
 学生请求出题或进入陪练时，检查 `python -X utf8 scripts/study.py requests --out <converted>`，陪练时也在等待讲评的间隙检查。按顺序读取对应知识页、已有练习和源页。生成一个独立的题目 JSON 对象，使用新的英文小写 id，origin 写作 AI生成。基础题考一个步骤，变式用 parent 关联同一知识点的原题并更改情境，提高题增加一步推理。若缺少原题以供关联，向学生说明需要原题或改选方向。用 `python -X utf8 scripts/study.py add-question --out <converted> --id <请求编号> --file <单题.json>` 发布该题。运行 lint 并核对该题。没有用户确认时不发送外部请求。
 # 主观题复核

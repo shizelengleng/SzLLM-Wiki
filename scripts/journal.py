@@ -172,7 +172,7 @@ def profile(root, get, names):
     entries.sort(key=lambda x:(x[0]['created'] or 0,x[0]['id']),reverse=True)
     start=int(get('start')) if re.fullmatch('[0-9]{1,8}',get('start')) else 0
     if start>=len(entries):start=0
-    body=f'<div class="journal dossier"><a href="/study">‹ 工作台</a>　<a href="/journal">答疑记录</a><h1>学习档案</h1><small>{title}　·　{len(entries)} 条记录</small>'
+    body=f'<div class="journal dossier"><a href="/study">‹ 工作台</a>　<a href="/journal">答疑记录</a>　<a href="/study?progress=1">学习状态与自评</a>　<a href="/revision">课程修订</a><h1>学习档案</h1><small>{title}　·　{len(entries)} 条记录</small>'
     body+='<form class="journal-filter" action="/journal"><input type="hidden" name="profile" value="1">'
     for key,choices,value,caption in [('topic',names,selected,'全部知识点'),('kind',labels,kind,'全部来源')]:
         body+=f'<select aria-label="{caption}" name="{key}"><option value="">{caption}</option>'

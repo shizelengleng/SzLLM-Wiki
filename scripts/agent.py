@@ -309,33 +309,30 @@ def next_task(root,wanted=None):
     if topic:
         bank={k:(t,q) for k,t,q in study.items(records.load(root/'course.json'))}
         history=records.history(root)
-        states=adaptive.profiles(bank,history)
+        sources={}
+        states=adaptive.profiles(bank,history,sources=sources)
         import journal
         focus=journal.focus(root,bank,history)
-        task['student_state']=states.get(topic,dict(strategy='探索',recent=[],distinct=0,independent=0,gaps=0))
+        task['student_state']=states.get(topic,dict(level='尚未接触',strategy='探索',next_steps=['基础诊断','条件辨析','简单应用'],recent=[],distinct=0,independent=0,gaps=0))
         if topic in focus:task['student_state']['verification']=focus[topic]
         if task.get('level')=='自适应':
             task['count']=3
             task['existing']=[q['stem'] for t,q in bank.values() if t['id']==topic]
-            attempts = {}
-            for row in reversed(history):
+            attempts = []
+            for row in sources.get(topic,()):
                 key = row['question']
                 payload = row['payload']
-                if key in attempts or 'parent' in payload or key not in bank or bank[key][0]['id'] != topic:
-                    continue
                 question = bank[key][1]
-                attempts[key] = dict(
+                attempts.append(dict(
                     stem=question['stem'], angle=question.get('angle', ''),
                     answer=payload['answer'], standard=question['answer'],
                     steps=payload.get('steps', []), reasoning=payload.get('note', ''),
                     confidence=payload.get('confidence'),assisted=payload.get('assisted'),
                     outcome=adaptive.outcome(records.effective_payload(row)),
-                )
-                if len(attempts) == 8:
-                    break
-            task['attempts'] = list(reversed(attempts.values()))
+                ))
+            task['attempts'] = attempts
             task['instruction'] += (
-                ' 按 student_state.next_steps 安排三个角度。高信心错题先验证误解，提示后答对需撤去提示再测，待讲评不视为错误。'
+                ' strategy 是出题建议，迁移不代表已具备迁移能力。按 student_state.next_steps 安排三个角度。高信心错题先验证误解，提示后答对需撤去提示再测，待讲评不视为错误。'
                 ' 一次填写三题，angle 各写一项可从作答中观察到的能力。'
                 ' 先对照 attempts 的作答、过程与参考答案。证据能定位错步时，先用新题检验该步，再练相关边界与迁移。'
                 ' 缺少过程时，把首题作为诊断。已有独立答对证据时，增加变式与综合运用。'

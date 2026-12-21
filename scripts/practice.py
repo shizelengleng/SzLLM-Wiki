@@ -24,6 +24,44 @@ def written_response(q):
             or q['stem'].startswith(('名词解释','判断并说明理由','简述','试述','论述','证明')))
 
 
+LEVELS=('尚未接触','待评估','初步理解','正在巩固','独立掌握','能够迁移')
+
+
+def self_assess(root,topic,level,previous):
+    import records
+    with records.writing(root):
+        if topic not in {t['id'] for t in study.load(root/'course.json')['topics']} or (level and level not in LEVELS):
+            raise ValueError('请重新选择知识点与状态')
+        path=root/'personal'/'self-assessment.json'
+        values=records.load(path) if path.exists() else {}
+        if values.get(topic,'')!=previous:
+            raise ValueError('自评已更新，请刷新后核对')
+        if level:values[topic]=level
+        else:values.pop(topic,None)
+        records.write(path,values)
+
+
+def progress(root,book,bank,history,token):
+    path=root/'personal'/'self-assessment.json'
+    values=study.load(path) if path.exists() else {}
+    profiles=adaptive.profiles(bank,history)
+    rows=['<h1>学习状态</h1><p>按最近八道不同题目的已评作答估计。自评仅作个人记录，不改变成绩或出题顺序。</p>']
+    for t in book['topics']:
+        tid=t['id']
+        p=profiles.get(tid,{})
+        ev=p.get('evidence',{})
+        own=values.get(tid,'')
+        level=p.get('level','尚未接触')
+        options=''.join(f'<option{" selected" if own==v else ""}>{v}</option>' for v in LEVELS)
+        rows.append(f"""<section id="state-{e(tid)}"><details><summary>{e(t['title'])}　·　{e('自评：'+own if own else level)}</summary>
+        <p>作答估计：{level}　·　已评 {p.get('distinct',0)} 题，独立答对 {p.get('independent',0)} 题，待评 {ev.get('pending',0)} 题。</p>
+        <p>使用提示 {ev.get('assisted',0)} 题　·　答对但没把握 {ev.get('unsure_correct',0)} 题　·　间隔复测独立答对 {int(ev.get('delayed_independent',0))} 题</p>
+        <form method="post" action="/self-assess">{field('token',token)}{field('topic',tid)}{field('previous',own)}
+        <label>我的判断 <select name="level"><option value="">跟随作答估计</option>{options}</select></label>
+        <button>保存自评</button>　<a href="/study?topic={e(tid)}">回看 Wiki</a></form></details></section>""")
+    return ''.join(rows)
+
+
 def practice(root,params,token):
     get=lambda k:params.get(k,[''])[0]
     if not (root/'course.json').exists():
@@ -80,12 +118,13 @@ def practice(root,params,token):
     def ref(t,n,source_name=None):
         i=next(i for i,r in enumerate(records) if r['source']==(source_name or t['source']))
         return f'<a href="/read/{i}?n={n}" target="_blank" rel="noopener">第 {n} 页 ↗</a>'
+    if get('progress')=='1':return page(progress(root,book,bank,history,token))
     if get('history'):
         rows=''
         for r in reversed(history):
             p=r['payload']
             rows+=f'<article class="attempt"><div><b>{e(p["question"]["stem"])}</b><small>{badge(p["question"])} · {reason(p)} · {"已讲评" if r["feedback"] else "等待 Agent"}</small></div><a href="/study?result={r["id"]}">查看讲评</a></article>'
-        return page('<h1>作答记录</h1>'+(rows or '还没有提交过答案。'))
+        return page('<h1>作答记录</h1><a href="/study?progress=1">查看学习状态与自评</a>'+(rows or '还没有提交过答案。'))
     if get('result'):
         r=next(x for x in history if x['id']==get('result'))
         k=r['question'];t,q=bank[k];p=r['payload']

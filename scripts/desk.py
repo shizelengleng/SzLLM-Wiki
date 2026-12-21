@@ -98,7 +98,12 @@ class Catalogue(BaseHTTPRequestHandler):
             import journal
             root=self.server.manifest.parent
             if path.path=='/journal':
-                return self.reply(journal.page(root,parse_qs(path.query),self.server.formkey),'text/html')
+                body=journal.page(root,parse_qs(path.query),self.server.formkey)
+                monitor=getattr(self.server,'monitor',None)
+                if monitor:
+                    label=monitor.label('/s/'+self.server.course_id,root.parent)
+                    body=body.replace('href="/revision">课程修订</a>', 'href="/revision">课程修订<span id="source-status" role="status">'+label+'</span></a><script defer src="/revision-watch.js"></script>',1)
+                return self.reply(body,'text/html')
             thread=next((t for t in journal.threads(root) if t['id']==key),None)
             image=journal.image(root,thread) if thread else None
             if image:return self.reply(image.read_bytes(),'image/png')
@@ -120,6 +125,19 @@ class Catalogue(BaseHTTPRequestHandler):
             return self.reply(Path(__file__).with_name('position.js').read_text('utf8'),'text/javascript')
         if path.path=='/capture.js':
             return self.reply(Path(__file__).with_name('capture.js').read_text('utf-8-sig'),'text/javascript')
+        if path.path=='/source-status':
+            monitor=getattr(self.server,'monitor',None)
+            if not monitor:return self.send_error(404)
+            return self.reply(monitor.label('/s/'+self.server.course_id,self.server.raw.parent),'text/plain')
+        if path.path in ('/revision','/revision-stamp','/revision-watch.js'):
+            import revision_view as rv
+            root=self.server.manifest.parent
+            try:
+                if path.path=='/revision-watch.js':return self.reply(rv.WATCH,'text/javascript')
+                if path.path=='/revision-stamp':return self.reply(rv.signature(root,self.server.raw),'text/plain')
+                return self.reply(rv.render(root,self.server.raw,self.server.formkey),'text/html')
+            except (ValueError,KeyError,OSError):
+                return self.send_error(409)
         if path.path=='/study.js':
             return self.reply(Path(__file__).with_name('study.js').read_text('utf-8-sig'),'text/javascript')
         if path.path=='/study':
@@ -197,7 +215,7 @@ class Catalogue(BaseHTTPRequestHandler):
             except (ValueError,OSError,KeyError) as exc:
                 result=dict(error=str(exc) if isinstance(exc,ValueError) else '无法读取对话，请刷新列表')
             return self.reply(json.dumps(result,ensure_ascii=False),'application/json')
-        if self.path in ('/appearance','/layout','/associate','/answer','/followup','/generate','/create','/switch','/annotate','/workspace','/link','/unlink','/semester'):
+        if self.path in ('/appearance','/layout','/associate','/answer','/followup','/revision','/self-assess','/generate','/create','/switch','/annotate','/workspace','/link','/unlink','/semester'):
             host=f'127.0.0.1:{self.server.server_port}'
             size=self.headers.get('Content-Length','')
             if self.headers.get('Host')!=host or self.headers.get('Origin')!='http://'+host or not size.isdigit() or not 0<int(size)<=(1000000 if self.path=='/annotate' else 24000):
@@ -257,6 +275,17 @@ class Catalogue(BaseHTTPRequestHandler):
                         result=run(root,'serve',name)
                     self.send_response(303)
                     self.send_header('Location',result['url'].rsplit('/',1)[0]+'/subject' if get('from_home') else result['url'])
+                    self.end_headers()
+                    return
+                if self.path=='/revision':
+                    import revision_view as rv
+                    root=self.server.manifest.parent
+                    notice=rv.submit(root,self.server.raw,get)
+                    return self.reply(rv.render(root,self.server.raw,self.server.formkey,notice),'text/html')
+                if self.path=='/self-assess':
+                    practice.self_assess(self.server.manifest.parent,get('topic'),get('level'),get('previous'))
+                    self.send_response(303)
+                    self.send_header('Location','/study?progress=1#state-'+get('topic'))
                     self.end_headers()
                     return
                 if self.path=='/generate':

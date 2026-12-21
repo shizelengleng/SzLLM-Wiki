@@ -84,6 +84,7 @@ class Hub(desk.Catalogue):
                         manifest=course/'converted'/'manifest.json', guard=threading.Lock(),
                         progress='', formkey=secrets.token_hex(32), server_port=host.server_port)
                 context = host.contexts[scope]
+                context.monitor = getattr(host,"monitor",None)
         except (OSError, ValueError, KeyError):
             return self.send_error(409)
         if method == 'HEAD' and path == '/ready':
@@ -126,11 +127,18 @@ def serve(state, port, root):
         host.done = False
         pending = state / '.desk.tmp'
         pending.write_text(json.dumps(dict(pid=os.getpid(), port=host.server_port, key=host.key)), 'utf8')
+        from source_changes import Monitor
+        def courses():
+            for scope,name in routes(root).items():
+                yield scope, workspace.subject(root,name)
+        host.monitor = Monitor(courses)
         pending.replace(state / '.desk.json')
         try:
+            host.monitor.start()
             while not host.done:
                 host.handle_request()
         finally:
+            host.monitor.close()
             for _, handle in host.leases.values():
                 handle.close()
             (state / '.desk.json').unlink(missing_ok=True)

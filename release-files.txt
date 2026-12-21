@@ -86,6 +86,7 @@ scripts/catalog.py
 scripts/chapter_review.py
 scripts/conversations.py
 scripts/course_checks.py
+scripts/course_revision.py
 scripts/deepseek.py
 scripts/desk.py
 scripts/desk_art.py
@@ -112,7 +113,9 @@ scripts/quiz.js
 scripts/reader.css
 scripts/reading.py
 scripts/records.py
+scripts/revision_view.py
 scripts/share.py
+scripts/source_changes.py
 scripts/stage_workspace.py
 scripts/study.js
 scripts/study.py
@@ -131,6 +134,7 @@ tests/test_catalog.py
 tests/test_chapter_review.py
 tests/test_course_checks.py
 tests/test_course_resume.py
+tests/test_course_revision.py
 tests/test_desk_isolation.py
 tests/test_editorial.py
 tests/test_editorial_map.py
@@ -146,11 +150,15 @@ tests/test_isolation.py
 tests/test_journal.py
 tests/test_knowledge.py
 tests/test_launcher.py
+tests/test_learning_evidence.py
 tests/test_pins.py
+tests/test_progress.py
 tests/test_r4.py
 tests/test_reading.py
+tests/test_revision_view.py
 tests/test_runtime.py
 tests/test_share.py
+tests/test_source_monitor.py
 tests/test_study.py
 tests/test_term_cards.py
 tests/test_term_sources.py

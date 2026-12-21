@@ -198,7 +198,7 @@ if (panel) {
       save.disabled=true
       feedback.textContent='正在保存…'
       try{
-        const response=await fetch('/appearance',{method:'POST',body:data})
+        const response=await fetch(owner.action,{method:'POST',body:data})
         if(!response.ok || await response.text()!=='ok') throw Error()
         controls.forEach((s,i)=>baseline[i]=data.get(s.name))
         reflect()
@@ -352,7 +352,7 @@ if (panel) {
       const values=JSON.parse(tools.dataset.saved)
       rename.disabled=saved.disabled=name.disabled=true
       try{
-        const response=await fetch('/appearance',{method:'POST',body:new URLSearchParams({
+        const response=await fetch(form.action,{method:'POST',body:new URLSearchParams({
           op:'rename',token:field.token.value,old,name:next
         })})
         if(!response.ok) throw Error()
@@ -474,3 +474,22 @@ tex.onload=()=>{
 tex.src='themes/surface.webp'
 }
 }
+
+;(()=>{
+  const nav=document.querySelector('.prose > nav.topics')
+  if(!nav || !document.querySelector('#content') || nav.querySelector('[data-wiki-practice]')) return
+  const items=document.querySelectorAll('.prose article.item')
+  const entry=document.createElement('button')
+  entry.type='button'
+  entry.dataset.wikiPractice=''
+  entry.disabled=!items.length
+  entry.textContent=items.length?'边读边练 · '+items.length+' 题':'本节暂无练习'
+  if(items.length){
+    entry.title='跳到本节练习'
+    entry.onclick=()=>{
+      items[0].scrollIntoView({block:'center'})
+      items[0].querySelector('a')?.focus({preventScroll:true})
+    }
+  }
+  nav.append(entry)
+})()

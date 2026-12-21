@@ -104,11 +104,9 @@
   window.addEventListener('beforeunload', e => {if (dirty) {e.preventDefault(); e.returnValue = true;}});
 })();
 
-(() => {
-  const body = document.querySelector('.folioBody');
-  const image = document.querySelector('img.original');
-  if (!body && (!image || document.currentScript.dataset.physical==='1')) return;
-  const meta = document.currentScript.dataset;
+;(()=>{
+const meta=document.currentScript.dataset
+function initMargins(meta,body,image,cap){
   const base = Number(body?.dataset.start);
   const original = body?.cloneNode(true);
   const panel = document.createElement('aside');
@@ -120,14 +118,21 @@
   const [save, close] = panel.querySelectorAll('button');
   const status = panel.querySelector('[role=status]');
   let active, drag;
+  const remove=document.createElement('button');
+  remove.type='button';remove.className='delete-mark';remove.textContent='删除批注';
+  panel.append(remove);
+  remove.onclick=()=>{
+    if(save.disabled||!active?.id)return;
+    if(remove.textContent==='删除批注'){remove.textContent='确认删除';return}
+    sync({action:'delete',id:active.id,version:active.version})
+  };
   function place(x,y) {
     panel.style.left = Math.max(6,Math.min(innerWidth-panel.offsetWidth-6,x))+'px';
     panel.style.top = Math.max(6,Math.min(innerHeight-panel.offsetHeight-6,y))+'px';
   }
-  window.addEventListener('resize',()=>{
+  const adjust=()=>{
     if (!panel.hidden) place(panel.offsetLeft,panel.offsetTop);
-  });
-  handle.onpointerdown = e => {
+  };window.addEventListener('resize',adjust);if(cap)cap.parentElement.cleanup=()=>{panel.remove();window.removeEventListener('resize',adjust)};handle.onpointerdown = e => {
     drag = [e.clientX-panel.offsetLeft,e.clientY-panel.offsetTop];
     handle.setPointerCapture(e.pointerId);
   };
@@ -141,7 +146,7 @@
       draftBox.classList.add('pending');
       draftBox.disabled=true;
     }
-    active = note;
+    active = note;remove.hidden=!note.id;remove.textContent='删除批注';
     status.textContent = '';
     field.value = note.comment || '';
     panel.querySelector('blockquote').textContent = note.quote || `第 ${meta.unit} 页 · 所选区域`;
@@ -178,7 +183,7 @@
   }
   if (image) {
     sheet.className = 'regionSheet';
-    image.before(toggle, sheet);
+    image.before(toggle, sheet); if(cap)cap.append(toggle);
     sheet.append(image);
     toggle.className = 'regionToggle';
     function mode(on) {
@@ -266,7 +271,7 @@
       const data = await response.json();
       if (data.error) throw Error(data.error);
       paint(data.notes);
-      if ('comment' in changes) panel.hidden = true;
+      if ('comment' in changes||changes.action==='delete') panel.hidden = true;
     } catch (err) {
       if (panel.hidden) {const error=document.createElement('p');error.textContent='批注未加载，请刷新重试';(body || sheet).before(error);}
       else status.textContent=err.message;
@@ -274,4 +279,83 @@
   }
   save.onclick = () => sync({...active,comment:field.value});
   sync();
-})();
+}
+function readingLayout(meta){
+ const first=document.querySelector('.regionSheet')||document.querySelector('img.original')
+ const folio=document.querySelector('.folioBody')
+ if(!first&&!folio)return
+ const page=document.querySelector('input[name=n][max]')
+ const start=Number(meta.unit),last=Number(page?.max||start)
+ const tools=document.createElement('div')
+ tools.className='page-layout'
+ tools.innerHTML='<select aria-label="阅读大小"><option>60%</option><option>75%</option><option>90%</option><option>100%</option><option>125%</option><option>150%</option><option>200%</option></select><select aria-label="页面排列"><option value="single">单页翻阅</option><option value="flow">连续下滑</option><option value="pair">双页平铺</option></select>'
+ const [zoom,layout]=tools.querySelectorAll('select')
+ const style=document.createElement('style')
+ style.textContent=`.page-layout{display:flex;gap:6px;align-items:center}.page-layout select{font:inherit;font-size:13px;padding:6px;border-radius:7px;background:var(--ds-card,white);color:var(--ds-fg,#243349);border:1px solid var(--ds-line,#ccc)}.page-scroll{overflow-x:auto;padding-bottom:12px}.page-strip{margin:auto;display:grid;align-items:start;gap:12px}.page-strip figure{margin:0;min-width:0}.page-strip figcaption{font-size:13px;padding:5px;display:flex;align-items:center;gap:10px}.page-strip img.original{display:block;width:100%;margin:0}.page-strip .regionSheet{max-width:none!important;margin:0!important}.page-strip .regionSheet img{max-height:none!important}.page-strip figcaption a{color:var(--ds-a,inherit)}`
+ document.head.append(style)
+ const nav=document.querySelector('nav.pager')
+ if(!nav)return
+ nav.parentNode.insertBefore(tools,nav)
+ document.addEventListener('DOMContentLoaded',()=>document.querySelector('.book-tools')?.append(tools))
+ const key='reading.v2.'+(first?'page':'text')
+ try{const p=JSON.parse(localStorage.getItem(key));zoom.value=p.zoom;layout.value=p.layout}catch{}
+ if(!zoom.value)zoom.value='100%'
+ if(!first||last<=1||!first.matches('.regionSheet'))layout.remove()
+ if(!layout.isConnected||!layout.value)layout.value='single'
+ let strip,more,observer,index=start
+ if(first){
+   const viewport=document.createElement('div')
+   viewport.className='page-scroll';first.before(viewport)
+   strip=document.createElement('div');strip.className='page-strip';viewport.append(strip)
+   const fig=document.createElement('figure');fig.append(first);strip.append(fig)
+   more=document.createElement('div');more.style.height='1px';viewport.after(more)
+   observer=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting)&&layout.value==='flow')append()},{rootMargin:'480px'})
+ }
+ function append(){
+   observer.disconnect()
+   if(index>=last)return
+   const n=++index,fig=document.createElement('figure'),img=document.createElement('img'),cap=document.createElement('figcaption'),a=document.createElement('a')
+   const url=new URL(document.querySelector('img.original').src)
+   url.searchParams.set('n',n)
+   img.className='original';img.alt='第 '+n+' 页加载失败，点击页码重试'
+   a.href='?n='+n;a.textContent='第 '+n+' 页 ↗';cap.append(a);fig.append(cap,img);strip.append(fig)
+   const done=()=>{if(fig.isConnected&&layout.value==='flow'&&n<last)observer.observe(more)}
+   img.onload=img.onerror=done;img.src=url
+   initMargins({...meta,unit:String(n)},null,img,cap)
+   if(strip.children.length===2&&layout.value==='flow'){
+     const prev=document.createElement('figcaption');prev.textContent='第 '+start+' 页';strip.firstChild.prepend(prev)
+   }
+ }
+ function update(){
+   try{localStorage.setItem(key,JSON.stringify({zoom:zoom.value,layout:layout.value}))}catch{}
+   if(strip)strip.style.width=zoom.value
+   else folio.style.zoom=zoom.value
+ }
+ function arrange(){
+   if(!strip)return
+   if(document.querySelector('.marginPanel:not([hidden])')){layout.value=strip.dataset.mode||'single';return}
+   strip.dataset.mode=layout.value
+   observer.disconnect()
+   for(const fig of [...strip.children].slice(1)){fig.cleanup?.();fig.remove()}
+   strip.firstChild.querySelector('figcaption')?.remove()
+   index=start
+   const pair=layout.value==='pair'
+   strip.style.gridTemplateColumns=pair?'repeat(2,minmax(0,1fr))':'minmax(0,1fr)'
+   for(const [a,href] of links){
+     const url=new URL(href),dir=Math.sign(Number(url.searchParams.get('n'))-start)
+     const n=pair?Math.max(1,start+2*dir):start+dir
+     url.searchParams.set('n',n);a.href=url;a.hidden=n>last
+   }
+   if(pair){
+     const label=document.createElement('figcaption');label.textContent='第 '+start+' 页';strip.firstChild.prepend(label)
+     append()
+   }else if(layout.value==='flow')observer.observe(more)
+   update()
+ }
+ const links=[...document.querySelectorAll('nav.pager a')].filter(a=>/上一页|下一页/.test(a.textContent)).map(a=>[a,a.href])
+ zoom.onchange=update;layout.onchange=arrange;update();arrange()
+}
+const body=document.querySelector('.folioBody'),image=document.querySelector('img.original')
+if(body||(image&&meta.physical!=='1'))initMargins(meta,body,image)
+readingLayout(meta)
+})()

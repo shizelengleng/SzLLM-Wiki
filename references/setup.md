@@ -1,5 +1,13 @@
 ## 首次进入、换机或接手：先检查，再写入
 
+### Windows 桌面优先
+
+用户要求桌面版或已在桌面安装目录的 skill 中时，使用 %LOCALAPPDATA%\Programs\SzLLM-Wiki-Desktop（自定义安装以实际位置为准）。未安装时从 https://github.com/shizelengleng/SzLLM-Wiki/releases/tag/v1.1.1 下载 SzLLM-Wiki-Desktop-x64.exe 和 SHA256SUMS.txt，用 Get-FileHash -Algorithm SHA256 比对同名条目，缺失或不符立即停止。安装前退出旧版，禁止覆盖工作区。已有安装不自动降级。
+
+切到安装目录的 skill，用上一级 python\python.exe -Es 代替下文 python，无需枚举系统解释器。检查完整性后从安装根目录运行 Start.cmd，已有窗口则复用。首次让用户选工作区，通过 Ctrl+Shift+A 核对当前课程任务。只要求启动时到此结束。建课时分轮确认，发布后保存输入再 Ctrl+R，核对课程与答疑面板。不要重建网页快捷方式，也不要另起网页服务。启动失败先报告具体原因。
+
+### 通用检查
+
 使用可信 Python 3.11+ 运行 `python -B -X utf8 scripts/integrity.py`。发行版须返回 verified=true；source 表示开发源码，不能视为已验证发行版。缺少检查器、清单异常或文件改变时，停止写入并报告，禁止 Agent 重算清单、自行修补或覆盖原课程。
 
 选定解释器后、导入前必跑 `python -B -X utf8 scripts/exam.py preflight --raw "RAW" --out "OUT"`。blocked 停止写入，partial 先说明不可处理的格式或组件，ready 仅表示环境初查通过。不要把环境检查当作课程验收。

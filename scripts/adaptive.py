@@ -29,28 +29,50 @@ def review_groups(latest,history):
     return groups,past_wrong
 
 
-def profiles(bank,history):
+def profiles(bank,history,*,sources=None):
+    """Latest attempt per question, graded only; pending work is a separate signal."""
+    if sources is not None:sources.clear()
     groups={}
-    history_by_topic={}
+    pending={}
+    wrong=set()
+    independent_at={}
     for row in history:
-        key=row['question'];p=effective_payload(row)
-        if key not in bank or 'parent' in p:continue
-        history_by_topic.setdefault(bank[key][0]['id'],[]).append(row)
-        latest = groups.setdefault(bank[key][0]['id'], {})
-        latest.pop(key, None)
-        latest[key] = (outcome(p),p.get('confidence')=='sure' and not p.get('assisted'))
+        key=row['question']
+        if key not in bank or 'parent' in row['payload']:continue
+        p=effective_payload(row)
+        topic=bank[key][0]['id']
+        latest=groups.setdefault(topic,{})
+        waiting=pending.setdefault(topic,set())
+        if p['result']=='review':
+            latest.pop(key,None)
+            waiting.add(key)
+            continue
+        waiting.discard(key)
+        state=outcome(p)
+        if state=='答错':wrong.add(key)
+        retest=False
+        if state=='独立答对':
+            stamp=row.get('created')
+            if isinstance(stamp,(int,float)) and 0<=stamp<253402300800:
+                first=independent_at.setdefault(key,stamp)
+                # Calendar scheduling may suggest an earlier practice; evidence needs a full day.
+                retest=stamp-first>=86400
+        else:
+            independent_at.pop(key,None)
+        latest.pop(key,None)
+        latest[key]=(state,p.get('confidence')=='sure' and not p.get('assisted'),
+                     bool(p.get('assisted')),key in wrong,retest,row)
     result={}
     for topic,latest in groups.items():
-        evaluated=[v for v in latest.values() if v[0]!='待讲评'][-8:]
-        recent=[v for v,_ in evaluated]
-        confident_errors=sum(v=='答错' and sure for v,sure in evaluated)
-        first={}
-        for row in history_by_topic[topic]:
-            p=effective_payload(row)
-            if p['result']!='review' and row['question'] in latest:
-                first.setdefault(row['question'],outcome(p))
-        recovered=sum(first.get(k)=='答错' and v[0]=='独立答对' for k,v in list(latest.items())[-8:])
-        solid=sum(v=='独立答对' for v in recent)
+        evaluated=list(latest.values())[-8:]
+        if sources is not None:sources[topic]=[v[5] for v in evaluated]
+        recent=[v[0] for v in evaluated]
+        confident_errors=sum(state=='答错' and sure for state,sure,*_ in evaluated)
+        recovered=sum(state=='独立答对' and was_wrong for state,_,_,was_wrong,_,_ in evaluated)
+        solid=recent.count('独立答对')
+        delayed=sum(v[4] for v in evaluated)
+        evidence=dict(pending=len(pending[topic]),assisted=sum(v[2] for v in evaluated),
+                      unsure_correct=recent.count('答对但没把握'),delayed_independent=delayed)
         gaps=len(recent)-solid
         strategy='未评估' if not recent else '巩固' if gaps else '迁移' if solid>=2 else '探索'
         if confident_errors:
@@ -63,7 +85,12 @@ def profiles(bank,history):
             steps=['延迟复测' if recovered else '条件变化','逆向推理','综合应用']
         else:
             steps=['基础诊断','条件辨析','简单应用']
-        result[topic]=dict(confident_errors=confident_errors,recovered=recovered,next_steps=steps,strategy=strategy,distinct=len(recent),independent=solid,gaps=gaps,recent=recent)
+        # A recommendation to try transfer is not proof of successful transfer.
+        if not recent:level='待评估'
+        elif not gaps and solid>=2 and delayed and not pending[topic]:level='独立掌握'
+        elif gaps or solid>=2:level='正在巩固'
+        else:level='初步理解'
+        result[topic]=dict(level=level,evidence=evidence,confident_errors=confident_errors,recovered=recovered,next_steps=steps,strategy=strategy,distinct=len(recent),independent=solid,gaps=gaps,recent=recent)
     return result
 
 

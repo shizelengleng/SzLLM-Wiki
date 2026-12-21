@@ -159,6 +159,13 @@ def margins(root, data):
             raise ValueError('资料已变化')
         path = root/'margins'/doc/f'{unit}.json'
         notes = records.load(path) if path.exists() else []
+        if data.get('action') == 'delete':
+            note = next((x for x in notes if x['id'] == data.get('id')), None)
+            if not note or note['version'] != data.get('version'):
+                raise ValueError('批注已变化，请刷新后重新确认')
+            notes.remove(note)
+            records.write(path, notes)
+            return dict(notes=notes)
         if 'comment' not in data:
             return dict(notes=notes)
         comment = data['comment']

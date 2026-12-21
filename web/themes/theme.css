@@ -144,9 +144,22 @@ body:has(.scene.cosmos)>header a{color:#fff1d8;background:transparent}
 }
 @keyframes arrive{from{opacity:0;translate:0 10px}}
 @keyframes floatShip{to{translate:6% 4%}}
-html[data-reader=ivory] .reading .prose{background:#fff7e4;color:#423629}
-html[data-reader=mist] .reading .prose{background:#edf5f1;color:#213f37}
-html[data-reader=night] .reading .prose{background:#172234;color:#e4ecf3;--ink:#ffdca9;--fg:#e4ecf3;--muted:#c2cfdd;--line:#536076;--tint:#243650}
+/* One palette per paper, shared by the two previews, swatches and reader. */
+:is(html[data-reader=ivory] .reading .prose,[data-paper=ivory],[data-pick=reader-ivory]){
+  --sheet:#fff7e4;--text:#423629;--heading:#674529;--reader-link:#77502d
+}
+:is(html[data-reader=mist] .reading .prose,[data-paper=mist],[data-pick=reader-mist]){
+  --sheet:#edf5f1;--text:#213f37;--heading:#205446;--reader-link:#126355
+}
+:is(html[data-reader=night] .reading .prose,[data-paper=night],[data-pick=reader-night]){
+  --sheet:#172234;--text:#e4ecf3;--heading:#ffdda8;--reader-link:#a3dded
+}
+html[data-reader=night] .reading .prose{
+  --ink:var(--heading);--fg:var(--text);--muted:#c2cfdd;--line:#536076;--tint:#243650
+}
+html[data-reader]:not([data-reader=classic]) .reading .prose{
+  background:var(--sheet);color:var(--text);--title:var(--heading)
+}
 html:not([data-reader=classic]) .reading .prose{padding:clamp(12px,2vw,32px);border-radius:12px}
 html[data-size="16"]{--readingSize:16px}
 html[data-size="18"]{--readingSize:18px}
@@ -208,4 +221,33 @@ html:not([data-size=auto]) .reading .prose :is(p,li){font-size:var(--readingSize
  .scene.home.cosmos.planet-ready{padding-bottom:calc(52vw + clamp(115px,19svh,180px))}
  .scene.home.cosmos .ark{bottom:14%}
  .scene.home .tune,.scene.subject .tune{right:40%;bottom:3vh}
+}
+
+/* Keep the reading paper continuous across chapter sections and topic pages. */
+html[data-reader]:not([data-reader=classic]) .reading .prose :is(.chapter-section,#content){
+  background:transparent;color:inherit
+}
+
+html[data-reader]:not([data-reader=classic]) .reading .prose:has(>#content)>h1,
+html[data-reader]:not([data-reader=classic]) .reading .prose>h1,
+html[data-reader]:not([data-reader=classic]) .reading .prose :is(.chapter-section,#content) :is(h2,h3,.example-lead,.term-lines>li>strong:first-child){
+  color:var(--title)
+}
+html[data-reader]:not([data-reader=classic]) .reading .prose :is(#content,.chapter-section,.refs,.lesson-toc) a{
+  color:var(--reader-link);background:transparent
+}
+html[data-reader=night] .reading .prose :is(.refs>div:target,.topics a,.neighbors a){
+  background:#263850;color:#dbe9f9
+}
+html[data-reader=night] .reading .prose .topics a[aria-current=true]{
+  background:#414269;color:#fff0cf
+}
+html[data-reader=night] .reading .prose :is(.chapter-section,#content) :is(pre,th,blockquote){
+  background:#e6edf4;color:#24374c
+}
+html[data-reader=night] .reading .prose :is(.chapter-section,#content) blockquote a{color:#245469}
+@media(max-width:600px){
+  .reading .prose #pins .pin-tab{
+    position:static;margin:8px 0 0 auto;box-shadow:none
+  }
 }
