@@ -3,3 +3,6 @@ __pycache__/
 .wrangler/
 .venv/
 .env
+
+# Local-only release records and private correspondence
+/.local/

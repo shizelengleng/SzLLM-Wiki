@@ -11,3 +11,5 @@
     Get-FileHash "$out\SzLLM-Wiki-Desktop-x64.exe" -Algorithm SHA256
 
 3. 隔离安装测试要另用输出目录构建，编译时增加 /DISOLATED，禁止发布隔离包。核对 files.sha256。面板回归时设置 TEST_BUILD 指向 win64 或隔离安装根，TEST_COURSE 指向一份测试工作区副本，用该包 runtime/bin/electron.exe 运行 verify-pins.cjs，检查 pins-test.log 最后一行为 ["PASS"]。截图与日志含课程内容，不要提交。
+
+发布前请查阅[桌面维护与版本保留规则](../docs/desktop-maintenance.md)。
